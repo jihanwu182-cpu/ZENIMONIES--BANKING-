@@ -1159,7 +1159,7 @@ const Dashboard: React.FC = () => {
             ...styles.navItem,
             ...styles.navActive,
           }}
-          onClick={() => navigate('/')}
+          onClick={() => navigate('/dashboard')}
         >
           <Icon name="home" size={24} />
           <span>Home</span>
