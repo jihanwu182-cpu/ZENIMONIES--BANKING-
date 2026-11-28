@@ -11,7 +11,7 @@ const LIGHT = '#F7F9F7';
 const services = [
   {
     icon: '↗',
-    title: 'Bank Transfers',
+    title: 'Transfers',
     description: 'Convenient transfers to supported banks for everyday payments.',
   },
   {
@@ -32,12 +32,7 @@ const services = [
   {
     icon: '▥',
     title: 'Business Payments',
-    description: 'Digital payment solutions designed for business activities.',
-  },
-  {
-    icon: '▦',
-    title: 'POS Solutions',
-    description: 'POS services designed to support business payment activities.',
+    description: 'Payment solutions designed for business activities.',
   },
 ];
 
@@ -440,20 +435,20 @@ const Home: React.FC = () => {
 
         /* PERSONAL AND BUSINESS SERVICES */
 
-        .zen-banking-grid {
+        .zen-business-grid {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 20px;
         }
 
-        .zen-banking-card {
+        .zen-business-card {
           padding: 31px;
           background: white;
           border: 1px solid ${BORDER};
           border-radius: 12px;
         }
 
-        .zen-banking-card small {
+        .zen-business-card small {
           color: ${GREEN};
           font-size: 10px;
           font-weight: 850;
@@ -461,20 +456,20 @@ const Home: React.FC = () => {
           text-transform: uppercase;
         }
 
-        .zen-banking-card h3 {
+        .zen-business-card h3 {
           max-width: 370px;
           margin: 18px 0 11px;
           font-size: 25px;
           line-height: 1.25;
         }
 
-        .zen-banking-card p {
+        .zen-business-card p {
           color: ${MUTED};
           font-size: 13px;
           line-height: 1.8;
         }
 
-        .zen-banking-card a {
+        .zen-business-card a {
           display: inline-block;
           margin-top: 12px;
           color: ${GREEN};
@@ -804,17 +799,17 @@ const Home: React.FC = () => {
             line-height: 1.65;
           }
 
-          .zen-banking-grid,
+          .zen-business-grid,
           .zen-business-details,
           .zen-security-grid {
             grid-template-columns: 1fr;
           }
 
-          .zen-banking-card {
+          .zen-business-card {
             padding: 25px;
           }
 
-          .zen-banking-card h3 {
+          .zen-business-card h3 {
             font-size: 23px;
           }
 
@@ -1042,8 +1037,8 @@ const Home: React.FC = () => {
               </p>
             </div>
 
-            <div className="zen-banking-grid">
-              <article className="zen-banking-card">
+            <div className="zen-business-grid">
+              <article className="zen-business-card">
                 <small>Personal account services</small>
                 <h3>Your everyday financial services, in one place.</h3>
                 <p>
@@ -1053,11 +1048,11 @@ const Home: React.FC = () => {
                 <Link to="/register">Get started →</Link>
               </article>
 
-              <article className="zen-banking-card">
+              <article className="zen-business-card">
                 <small>Payments and transfers</small>
                 <h3>Manage everyday payments with convenience.</h3>
                 <p>
-                  Access supported bank transfers, airtime, mobile
+                  Access supported transfers, airtime, mobile
                   data and bill payment services.
                 </p>
                 <Link to="/login">Access your account →</Link>
@@ -1083,8 +1078,8 @@ const Home: React.FC = () => {
               </p>
             </div>
 
-            <div className="zen-banking-grid">
-              <article className="zen-banking-card">
+            <div className="zen-business-grid">
+              <article className="zen-business-card">
                 <small>Business accounts</small>
                 <h3>Business services in one connected experience.</h3>
                 <p>
@@ -1094,13 +1089,12 @@ const Home: React.FC = () => {
                 <Link to="/register">Explore getting started →</Link>
               </article>
 
-              <article className="zen-banking-card">
-                <small>Business POS solutions</small>
-                <h3>Additional payment services for businesses.</h3>
+              <article className="zen-business-card">
+                <small>Additional business services</small>
+                <h3>More convenient services for your business.</h3>
                 <p>
-                  Explore the POS terminal application process for
-                  eligible business customers. POS approval is handled
-                  separately from business account access.
+                  Explore additional payment services designed to support
+                  business account activities and everyday operations.
                 </p>
                 <Link to="/about">Learn about our company →</Link>
               </article>
@@ -1120,8 +1114,9 @@ const Home: React.FC = () => {
                 <strong>Business account access</strong>
                 <p>
                   Business customers can access their account
-                  experience without waiting for a separate POS
-                  application decision.
+                  experience and available services following
+                  registration and the applicable verification
+                  requirements.
                 </p>
               </div>
             </div>
@@ -1234,7 +1229,7 @@ const Home: React.FC = () => {
               <h4>Services</h4>
               <a href="#personal">Personal Payments</a>
               <a href="#business">Business Payments</a>
-              <a href="#services">Bank Transfers</a>
+              <a href="#services">Transfers</a>
               <a href="#services">Airtime and Data</a>
             </div>
 
@@ -1247,7 +1242,7 @@ const Home: React.FC = () => {
             </div>
           </div>
 
-          {/* LEGAL INFORMATION — INTEGRATED INTO THE EXISTING FOOTER */}
+          {/* LEGAL INFORMATION */}
 
           <div className="zen-footer-bottom">
             <div className="zen-footer-legal">
