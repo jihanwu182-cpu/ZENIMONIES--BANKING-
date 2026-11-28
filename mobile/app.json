@@ -3,7 +3,7 @@
   "expo": {
     "name": "ZENIMONIES",
     "slug": "zenimonies-mobile",
-    "version": "3.45.0"
+    "version": "3.45.0",
     "scheme": "zenimonies",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
