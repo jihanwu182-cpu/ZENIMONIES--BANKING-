@@ -582,7 +582,9 @@ export default function SettingsScreen({
   const handleBiometricToggle = useCallback(
     async (enabled: boolean) => {
       if (Platform.OS === 'web') {
-        setBiometricEnabled(false);
+        // Browser preview only: this lets us test the Settings UI.
+        // It does not enable real Face ID, fingerprint, or app locking.
+        setBiometricEnabled(enabled);
         return;
       }
 
@@ -1770,9 +1772,13 @@ export default function SettingsScreen({
             ) : (
               renderSwitch(
                 'Biometric App Lock',
-                biometricEnabled
-                  ? 'Enabled. The app will lock when it moves to the background.'
-                  : 'Disabled. The app will not automatically lock when you leave it.',
+                Platform.OS === 'web'
+                  ? biometricEnabled
+                    ? 'Preview enabled. Real biometric locking is available only in the native app.'
+                    : 'Preview disabled. Turn on to preview this setting; real biometrics require the native app.'
+                  : biometricEnabled
+                    ? 'Enabled. The app will lock when it moves to the background.'
+                    : 'Disabled. The app will not automatically lock when you leave it.',
                 biometricEnabled,
                 handleBiometricToggle,
               )
@@ -1793,6 +1799,9 @@ export default function SettingsScreen({
                 or log you out. If your device does not support
                 biometrics or has no biometric enrolled, the
                 app lock cannot be enabled.
+                {Platform.OS === 'web'
+                  ? '\\n\\nWeb preview: you can test the setting and its appearance here, but this switch does not activate Face ID, fingerprint authentication, or automatic app locking in the browser.'
+                  : ''}
               </Text>
             </View>
           </>
@@ -2272,12 +2281,9 @@ export default function SettingsScreen({
             {/* SETTINGS GROUPS */}
 
             {SECTION_ITEMS.map(section => {
-              const visibleItems =
-                Platform.OS === 'web'
-                  ? section.items.filter(
-                      item => item.panel !== 'biometric-lock',
-                    )
-                  : section.items;
+              // Show the biometric setting on web too so its UI
+              // can be previewed. Actual authentication remains native-only.
+              const visibleItems = section.items;
 
               if (visibleItems.length === 0) return null;
 
