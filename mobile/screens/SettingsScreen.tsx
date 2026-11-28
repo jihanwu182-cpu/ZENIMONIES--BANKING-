@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -24,6 +23,13 @@ import {
   useTheme,
   ThemePreference,
 } from '../theme/ThemeContext';
+
+import * as LocalAuthentication from 'expo-local-authentication';
+
+import {
+  getBiometricAppLockEnabled,
+  setBiometricAppLockEnabled,
+} from '../services/biometricPreference';
 
 const API_BASE =
   'https://zenimonies-banking.onrender.com/api';
@@ -83,6 +89,7 @@ type PanelKey =
   | 'transaction-pin'
   | 'login-settings'
   | 'security-question'
+  | 'biometric-lock'
   | 'security-center'
   | 'savings'
   | 'sms'
@@ -161,6 +168,13 @@ const SECTION_ITEMS: {
         description:
           'Set or change your account security question.',
         icon: '?',
+      },
+      {
+        panel: 'biometric-lock',
+        title: 'Biometric App Lock',
+        description:
+          'Use Face ID or fingerprint to unlock your app when you return.',
+        icon: '🔒',
       },
       {
         panel: 'security-center',
@@ -506,11 +520,158 @@ export default function SettingsScreen({
   const [feedbackSubmitting, setFeedbackSubmitting] =
     useState(false);
 
+  const [biometricEnabled, setBiometricEnabled] =
+    useState(false);
+
+  const [biometricLoading, setBiometricLoading] =
+    useState(Platform.OS !== 'web');
+
+  const [savingBiometric, setSavingBiometric] =
+    useState(false);
+
   const isDark = preference === 'dark';
 
   const styles = useMemo(
     () => createStyles(colors),
     [colors],
+  );
+
+  // ==========================================================
+  // NATIVE BIOMETRIC APP-LOCK PREFERENCE
+  // ==========================================================
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadBiometricPreference = async () => {
+      if (Platform.OS === 'web') {
+        setBiometricEnabled(false);
+        setBiometricLoading(false);
+        return;
+      }
+
+      try {
+        const enabled = await getBiometricAppLockEnabled();
+
+        if (mounted) {
+          setBiometricEnabled(enabled);
+        }
+      } catch (error) {
+        console.warn(
+          'Unable to load biometric app-lock preference:',
+          error,
+        );
+
+        if (mounted) {
+          setBiometricEnabled(false);
+        }
+      } finally {
+        if (mounted) {
+          setBiometricLoading(false);
+        }
+      }
+    };
+
+    loadBiometricPreference();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleBiometricToggle = useCallback(
+    async (enabled: boolean) => {
+      if (Platform.OS === 'web') {
+        setBiometricEnabled(false);
+        return;
+      }
+
+      if (savingBiometric) return;
+
+      if (!enabled) {
+        setSavingBiometric(true);
+
+        try {
+          await setBiometricAppLockEnabled(false);
+          setBiometricEnabled(false);
+          Alert.alert(
+            'Biometric App Lock Disabled',
+            'Your app will no longer lock automatically when you leave it.',
+          );
+        } catch (error) {
+          Alert.alert(
+            'Unable to update setting',
+            'We could not disable Biometric App Lock. Please try again.',
+          );
+        } finally {
+          setSavingBiometric(false);
+        }
+
+        return;
+      }
+
+      setSavingBiometric(true);
+
+      try {
+        const hasHardware =
+          await LocalAuthentication.hasHardwareAsync();
+
+        if (!hasHardware) {
+          Alert.alert(
+            'Biometrics Unavailable',
+            'This device does not support Face ID or fingerprint authentication. Biometric App Lock remains off.',
+          );
+          return;
+        }
+
+        const isEnrolled =
+          await LocalAuthentication.isEnrolledAsync();
+
+        if (!isEnrolled) {
+          Alert.alert(
+            'Biometrics Not Set Up',
+            'Please set up Face ID or fingerprint in your device settings before enabling Biometric App Lock.',
+          );
+          return;
+        }
+
+        const result =
+          await LocalAuthentication.authenticateAsync({
+            promptMessage: 'Confirm your identity to enable app lock',
+            cancelLabel: 'Cancel',
+            disableDeviceFallback: true,
+          });
+
+        if (!result.success) {
+          Alert.alert(
+            'Authentication Not Completed',
+            'Biometric App Lock has not been enabled.',
+          );
+          return;
+        }
+
+        await setBiometricAppLockEnabled(true);
+        setBiometricEnabled(true);
+
+        Alert.alert(
+          'Biometric App Lock Enabled',
+          'ZENIMONIES will ask for Face ID or fingerprint when you return to the app after it goes into the background.',
+        );
+      } catch (error) {
+        console.warn(
+          'Unable to update biometric app-lock preference:',
+          error,
+        );
+
+        Alert.alert(
+          'Unable to Enable Biometric App Lock',
+          'Please try again. Your existing login session has not been changed.',
+        );
+      } finally {
+        setSavingBiometric(false);
+      }
+    },
+    [savingBiometric],
   );
 
   // ==========================================================
@@ -1592,6 +1753,51 @@ export default function SettingsScreen({
           </>
         );
 
+      case 'biometric-lock':
+        return (
+          <>
+            <Text style={styles.bodyText}>
+              Use your device's native Face ID or fingerprint
+              to protect access to the ZENIMONIES app when you
+              return after leaving it.
+            </Text>
+
+            {biometricLoading ? (
+              <ActivityIndicator
+                color={colors.primary}
+                style={styles.loader}
+              />
+            ) : (
+              renderSwitch(
+                'Biometric App Lock',
+                biometricEnabled
+                  ? 'Enabled. The app will lock when it moves to the background.'
+                  : 'Disabled. The app will not automatically lock when you leave it.',
+                biometricEnabled,
+                handleBiometricToggle,
+              )
+            )}
+
+            {savingBiometric && (
+              <ActivityIndicator
+                color={colors.primary}
+                style={styles.loader}
+              />
+            )}
+
+            <View style={styles.infoBox}>
+              <Text style={styles.bodyText}>
+                This setting is optional and is off by default.
+                It uses native device biometrics only. It does
+                not use passkeys, change your account password,
+                or log you out. If your device does not support
+                biometrics or has no biometric enrolled, the
+                app lock cannot be enabled.
+              </Text>
+            </View>
+          </>
+        );
+
       case 'security-question':
         return (
           <View style={styles.infoBox}>
@@ -1965,6 +2171,8 @@ export default function SettingsScreen({
         return 'Login Settings';
       case 'security-question':
         return 'Security Question';
+      case 'biometric-lock':
+        return 'Biometric App Lock';
       case 'security-center':
         return 'Security Center';
       case 'savings':
@@ -2063,7 +2271,17 @@ export default function SettingsScreen({
 
             {/* SETTINGS GROUPS */}
 
-            {SECTION_ITEMS.map(section => (
+            {SECTION_ITEMS.map(section => {
+              const visibleItems =
+                Platform.OS === 'web'
+                  ? section.items.filter(
+                      item => item.panel !== 'biometric-lock',
+                    )
+                  : section.items;
+
+              if (visibleItems.length === 0) return null;
+
+              return (
               <View
                 key={section.key}
                 style={styles.sectionWrapper}
@@ -2073,12 +2291,12 @@ export default function SettingsScreen({
                 </Text>
 
                 <View style={styles.sectionCard}>
-                  {section.items.map((item, index) => (
+                  {visibleItems.map((item, index) => (
                     <TouchableOpacity
                       key={`${section.key}-${item.title}`}
                       style={[
                         styles.settingRow,
-                        index < section.items.length - 1 &&
+                        index < visibleItems.length - 1 &&
                           styles.settingRowBorder,
                       ]}
                       activeOpacity={0.75}
@@ -2136,7 +2354,8 @@ export default function SettingsScreen({
                   ))}
                 </View>
               </View>
-            ))}
+              );
+            })}
 
             {/* FOOTER */}
 
