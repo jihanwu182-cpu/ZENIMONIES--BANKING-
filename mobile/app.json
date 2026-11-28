@@ -28,6 +28,12 @@
           "defaultChannel": "default",
           "enableBackgroundRemoteNotifications": false
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow ZENIMONIES to use Face ID to securely unlock your account."
+        }
       ]
     ],
     "extra": {
