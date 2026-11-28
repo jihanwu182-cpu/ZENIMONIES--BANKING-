@@ -1,7 +1,7 @@
 
 {
   "name": "zenimonies-mobile",
-  "version": "8.21.0",
+  "version": "3.45.0",
   "private": true,
   "main": "index.js",
   "scripts": {
