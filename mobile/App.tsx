@@ -9,6 +9,8 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
+  AppState,
+  Modal,
   SafeAreaView,
   StatusBar,
   StyleSheet,
@@ -16,6 +18,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+
+import * as LocalAuthentication from 'expo-local-authentication';
 
 import {
   getAuthToken,
@@ -500,7 +504,7 @@ const getApiErrorMessage = (
 // MAIN APPLICATION
 // ======================================================
 
-export default function App() {
+function AppContent({ onSessionCleared }: { onSessionCleared: () => void }) {
   const [screen, setScreen] =
     useState<Screen>('welcome');
   useEffect(() => {
@@ -647,6 +651,7 @@ const electricityRequeryLock = useRef(false);
 
   const clearSession = useCallback(() => {
     setSession(null);
+    onSessionCleared();
     setAccount(null);
     setTransactions([]);
     setSelectedTransaction(null);
@@ -682,7 +687,7 @@ const electricityRequeryLock = useRef(false);
         }
       }
     })();
-  }, []);
+  }, [onSessionCleared]);
 
   // ====================================================
   // AUTHENTICATED GET REQUEST
@@ -1707,6 +1712,7 @@ const handleElectricityValidate =
           !data.user
         ) {
           await deleteAuthToken(AUTH_TOKEN_KEY);
+          onSessionCleared();
           return;
         }
 
@@ -1769,6 +1775,7 @@ const handleElectricityValidate =
           error.message === 'SESSION_EXPIRED'
         ) {
           await deleteAuthToken(AUTH_TOKEN_KEY);
+          onSessionCleared();
           return;
         }
 
@@ -3203,10 +3210,307 @@ if (screen === 'kyc' && session) {
 }
 
 // ======================================================
+// BIOMETRIC APP-LOCK WRAPPER
+// Keeps the customer's existing screen mounted underneath
+// the lock, preserving in-progress form and navigation state.
+// ======================================================
+
+export default function App() {
+  const [locked, setLocked] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
+  const lockedRef = useRef(false);
+  const authenticatingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  const setLockState = useCallback((value: boolean) => {
+    lockedRef.current = value;
+    setLocked(value);
+    if (!value) setUnlockError('');
+  }, []);
+
+  const authenticate = useCallback(async () => {
+    if (!lockedRef.current || authenticatingRef.current) {
+      return;
+    }
+
+    authenticatingRef.current = true;
+    setUnlockError('');
+
+    try {
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Unlock ZENIMONIES',
+        cancelLabel: 'Cancel',
+        fallbackLabel: 'Use Device Passcode',
+        disableDeviceFallback: false,
+      });
+
+      if (result.success) {
+        setLockState(false);
+      } else {
+        setUnlockError(
+          result.error === 'user_cancel'
+            ? 'Authentication cancelled. Please authenticate to continue.'
+            : 'Authentication was unsuccessful. Please try again.'
+        );
+      }
+    } catch (error) {
+      console.error('ZENIMONIES biometric authentication failed:', error);
+      setUnlockError(
+        'Authentication is unavailable right now. Please try again.'
+      );
+    } finally {
+      authenticatingRef.current = false;
+    }
+  }, [setLockState]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    // If a saved login exists at launch, require local authentication
+    // before exposing the restored account.
+    void (async () => {
+      try {
+        const savedToken = await getAuthToken(AUTH_TOKEN_KEY);
+        if (mountedRef.current && savedToken) {
+          setLockState(true);
+          if (AppState.currentState === 'active') {
+            // Allow the lock modal to mount before opening the OS prompt.
+            requestAnimationFrame(() => {
+              void authenticate();
+            });
+          }
+        }
+      } catch (error) {
+        console.warn('Could not check saved login for app lock:', error);
+      }
+    })();
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        void (async () => {
+          try {
+            const savedToken = await getAuthToken(AUTH_TOKEN_KEY);
+            if (savedToken) {
+              setLockState(true);
+
+              // The app may have returned to the foreground while
+              // secure storage was being checked.
+              if (AppState.currentState === 'active') {
+                requestAnimationFrame(() => {
+                  void authenticate();
+                });
+              }
+            }
+          } catch (error) {
+            console.warn('Could not check login before background lock:', error);
+          }
+        })();
+      }
+
+      if (state === 'active' && lockedRef.current) {
+        requestAnimationFrame(() => {
+          void authenticate();
+        });
+      }
+    });
+
+    return () => {
+      mountedRef.current = false;
+      subscription.remove();
+    };
+  }, [authenticate, setLockState]);
+
+  const handleSessionCleared = useCallback(() => {
+    setLockState(false);
+  }, [setLockState]);
+
+  return (
+    <View style={styles.appRoot}>
+      <AppContent onSessionCleared={handleSessionCleared} />
+
+      <Modal
+        visible={locked}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => {
+          // Intentionally remain locked until authentication succeeds.
+        }}
+        statusBarTranslucent={false}
+      >
+        <SafeAreaView style={styles.biometricContainer}>
+          <StatusBar barStyle="dark-content" />
+
+          <View style={styles.biometricContent}>
+            <View style={styles.biometricLogo}>
+              <Text style={styles.biometricLogoText}>Z</Text>
+            </View>
+
+            <Text style={styles.biometricBrand}>ZENIMONIES</Text>
+
+            <Text style={styles.biometricTitle}>
+              Your account is protected
+            </Text>
+
+            <Text style={styles.biometricDescription}>
+              Authenticate to securely continue where you left off.
+            </Text>
+
+            <View style={styles.biometricIcon}>
+              <Text style={styles.biometricIconText}>◉</Text>
+            </View>
+
+            <Text
+              style={
+                unlockError
+                  ? styles.biometricError
+                  : styles.biometricHint
+              }
+            >
+              {unlockError ||
+                'Use Face ID, fingerprint or your device passcode where supported.'}
+            </Text>
+
+            <TouchableOpacity
+              style={styles.biometricButton}
+              onPress={() => void authenticate()}
+              activeOpacity={0.85}
+              disabled={authenticatingRef.current}
+            >
+              <Text style={styles.biometricButtonText}>
+                Unlock ZENIMONIES
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.biometricFooter}>
+              SECURE  •  SIMPLE  •  SMART
+            </Text>
+          </View>
+        </SafeAreaView>
+      </Modal>
+    </View>
+  );
+}
+
+// ======================================================
 // STYLES
 // ======================================================
 
 const styles = StyleSheet.create({
+  appRoot: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+
+  biometricContainer: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  biometricContent: {
+    width: '100%',
+    alignItems: 'center',
+    paddingHorizontal: 30,
+  },
+
+  biometricLogo: {
+    width: 68,
+    height: 68,
+    borderRadius: 20,
+    backgroundColor: '#087A45',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  biometricLogoText: {
+    color: '#FFFFFF',
+    fontSize: 43,
+    fontWeight: '900',
+  },
+
+  biometricBrand: {
+    marginTop: 14,
+    fontSize: 23,
+    fontWeight: '900',
+    letterSpacing: 3,
+    color: '#075C36',
+  },
+
+  biometricTitle: {
+    marginTop: 55,
+    fontSize: 23,
+    fontWeight: '900',
+    color: '#172018',
+    textAlign: 'center',
+  },
+
+  biometricDescription: {
+    marginTop: 12,
+    fontSize: 14,
+    lineHeight: 22,
+    color: '#858B83',
+    textAlign: 'center',
+    maxWidth: 290,
+  },
+
+  biometricIcon: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: '#E8F5ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 38,
+    marginBottom: 25,
+  },
+
+  biometricIconText: {
+    color: '#087A45',
+    fontSize: 54,
+    fontWeight: '700',
+  },
+
+  biometricHint: {
+    color: '#858B83',
+    fontSize: 13,
+    lineHeight: 21,
+    textAlign: 'center',
+    maxWidth: 290,
+  },
+
+  biometricError: {
+    color: '#B42318',
+    fontSize: 13,
+    lineHeight: 21,
+    textAlign: 'center',
+    maxWidth: 290,
+  },
+
+  biometricButton: {
+    width: '100%',
+    minHeight: 56,
+    borderRadius: 14,
+    backgroundColor: '#087A45',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 30,
+  },
+
+  biometricButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+
+  biometricFooter: {
+    marginTop: 55,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2,
+    color: '#98A69D',
+  },
+
   container: {
     flex: 1,
     backgroundColor: colors.background,
