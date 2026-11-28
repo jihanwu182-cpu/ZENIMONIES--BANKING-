@@ -11,6 +11,7 @@ import {
   Alert,
   AppState,
   Modal,
+  Platform,
   SafeAreaView,
   StatusBar,
   StyleSheet,
@@ -20,6 +21,7 @@ import {
 } from 'react-native';
 
 import * as LocalAuthentication from 'expo-local-authentication';
+import { getBiometricAppLockEnabled } from './services/biometricPreference';
 
 import {
   getAuthToken,
@@ -3229,7 +3231,7 @@ export default function App() {
   }, []);
 
   const authenticate = useCallback(async () => {
-    if (!lockedRef.current || authenticatingRef.current) {
+    if (Platform.OS === 'web' || !lockedRef.current || authenticatingRef.current) {
       return;
     }
 
@@ -3237,6 +3239,18 @@ export default function App() {
     setUnlockError('');
 
     try {
+      const [hasHardware, isEnrolled, preferenceEnabled] = await Promise.all([
+        LocalAuthentication.hasHardwareAsync(),
+        LocalAuthentication.isEnrolledAsync(),
+        getBiometricAppLockEnabled(),
+      ]);
+
+      // Never trap a customer if biometrics are disabled or unavailable.
+      if (!preferenceEnabled || !hasHardware || !isEnrolled) {
+        setLockState(false);
+        return;
+      }
+
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Unlock ZENIMONIES',
         cancelLabel: 'Cancel',
@@ -3255,9 +3269,9 @@ export default function App() {
       }
     } catch (error) {
       console.error('ZENIMONIES biometric authentication failed:', error);
-      setUnlockError(
-        'Authentication is unavailable right now. Please try again.'
-      );
+      // Fail open only when the device cannot provide the opted-in biometric
+      // mechanism; do not leave customers trapped on an unusable web lock.
+      setLockState(false);
     } finally {
       authenticatingRef.current = false;
     }
@@ -3266,45 +3280,48 @@ export default function App() {
   useEffect(() => {
     mountedRef.current = true;
 
-    // If a saved login exists at launch, require local authentication
-    // before exposing the restored account.
-    void (async () => {
+    // Browser testing uses the mobile-web build, not native biometric APIs.
+    if (Platform.OS === 'web') {
+      setLockState(false);
+      return () => {
+        mountedRef.current = false;
+      };
+    }
+
+    const checkAndLockIfEnabled = async (authenticateImmediately: boolean) => {
       try {
-        const savedToken = await getAuthToken(AUTH_TOKEN_KEY);
-        if (mountedRef.current && savedToken) {
-          setLockState(true);
-          if (AppState.currentState === 'active') {
-            // Allow the lock modal to mount before opening the OS prompt.
-            requestAnimationFrame(() => {
-              void authenticate();
-            });
-          }
+        const [savedToken, preferenceEnabled, hasHardware, isEnrolled] =
+          await Promise.all([
+            getAuthToken(AUTH_TOKEN_KEY),
+            getBiometricAppLockEnabled(),
+            LocalAuthentication.hasHardwareAsync(),
+            LocalAuthentication.isEnrolledAsync(),
+          ]);
+
+        if (!mountedRef.current || !savedToken) return;
+
+        if (!preferenceEnabled || !hasHardware || !isEnrolled) {
+          setLockState(false);
+          return;
+        }
+
+        setLockState(true);
+        if (authenticateImmediately && AppState.currentState === 'active') {
+          requestAnimationFrame(() => {
+            void authenticate();
+          });
         }
       } catch (error) {
-        console.warn('Could not check saved login for app lock:', error);
+        console.warn('Could not check biometric app-lock settings:', error);
+        if (mountedRef.current) setLockState(false);
       }
-    })();
+    };
+
+    void checkAndLockIfEnabled(true);
 
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
-        void (async () => {
-          try {
-            const savedToken = await getAuthToken(AUTH_TOKEN_KEY);
-            if (savedToken) {
-              setLockState(true);
-
-              // The app may have returned to the foreground while
-              // secure storage was being checked.
-              if (AppState.currentState === 'active') {
-                requestAnimationFrame(() => {
-                  void authenticate();
-                });
-              }
-            }
-          } catch (error) {
-            console.warn('Could not check login before background lock:', error);
-          }
-        })();
+        void checkAndLockIfEnabled(false);
       }
 
       if (state === 'active' && lockedRef.current) {
@@ -3324,6 +3341,12 @@ export default function App() {
     setLockState(false);
   }, [setLockState]);
 
+  // The mobile-web build is a browser testing surface. Native biometric
+  // authentication is intentionally not rendered or invoked on the web.
+  if (Platform.OS === 'web') {
+    return <AppContent onSessionCleared={handleSessionCleared} />;
+  }
+
   return (
     <View style={styles.appRoot}>
       <AppContent onSessionCleared={handleSessionCleared} />
@@ -3333,57 +3356,37 @@ export default function App() {
         animationType="fade"
         presentationStyle="fullScreen"
         onRequestClose={() => {
-          // Intentionally remain locked until authentication succeeds.
+          // Remain locked until successful authentication.
         }}
         statusBarTranslucent={false}
       >
         <SafeAreaView style={styles.biometricContainer}>
           <StatusBar barStyle="dark-content" />
-
           <View style={styles.biometricContent}>
             <View style={styles.biometricLogo}>
               <Text style={styles.biometricLogoText}>Z</Text>
             </View>
-
             <Text style={styles.biometricBrand}>ZENIMONIES</Text>
-
-            <Text style={styles.biometricTitle}>
-              Your account is protected
-            </Text>
-
+            <Text style={styles.biometricTitle}>Your account is protected</Text>
             <Text style={styles.biometricDescription}>
               Authenticate to securely continue where you left off.
             </Text>
-
             <View style={styles.biometricIcon}>
               <Text style={styles.biometricIconText}>◉</Text>
             </View>
-
-            <Text
-              style={
-                unlockError
-                  ? styles.biometricError
-                  : styles.biometricHint
-              }
-            >
+            <Text style={unlockError ? styles.biometricError : styles.biometricHint}>
               {unlockError ||
                 'Use Face ID, fingerprint or your device passcode where supported.'}
             </Text>
-
             <TouchableOpacity
               style={styles.biometricButton}
               onPress={() => void authenticate()}
               activeOpacity={0.85}
               disabled={authenticatingRef.current}
             >
-              <Text style={styles.biometricButtonText}>
-                Unlock ZENIMONIES
-              </Text>
+              <Text style={styles.biometricButtonText}>Unlock ZENIMONIES</Text>
             </TouchableOpacity>
-
-            <Text style={styles.biometricFooter}>
-              SECURE  •  SIMPLE  •  SMART
-            </Text>
+            <Text style={styles.biometricFooter}>SECURE  •  SIMPLE  •  SMART</Text>
           </View>
         </SafeAreaView>
       </Modal>
