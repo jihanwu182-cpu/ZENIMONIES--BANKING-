@@ -582,9 +582,12 @@ export default function SettingsScreen({
   const handleBiometricToggle = useCallback(
     async (enabled: boolean) => {
       if (Platform.OS === 'web') {
-        // Browser preview only: this lets us test the Settings UI.
-        // It does not enable real Face ID, fingerprint, or app locking.
-        setBiometricEnabled(enabled);
+        // Browsers cannot invoke Expo's native Face ID / fingerprint prompt.
+        // Do not pretend the setting was enabled in the browser.
+        Alert.alert(
+          'Native App Required',
+          'Face ID and fingerprint authentication can only be enabled in the installed ZENIMONIES app.',
+        );
         return;
       }
 
@@ -1772,13 +1775,9 @@ export default function SettingsScreen({
             ) : (
               renderSwitch(
                 'Biometric App Lock',
-                Platform.OS === 'web'
-                  ? biometricEnabled
-                    ? 'Preview enabled. Real biometric locking is available only in the native app.'
-                    : 'Preview disabled. Turn on to preview this setting; real biometrics require the native app.'
-                  : biometricEnabled
-                    ? 'Enabled. The app will lock when it moves to the background.'
-                    : 'Disabled. The app will not automatically lock when you leave it.',
+                biometricEnabled
+                  ? 'Enabled. The app will lock when it moves to the background.'
+                  : 'Disabled. The app will not automatically lock when you leave it.',
                 biometricEnabled,
                 handleBiometricToggle,
               )
@@ -1791,19 +1790,6 @@ export default function SettingsScreen({
               />
             )}
 
-            <View style={styles.infoBox}>
-              <Text style={styles.bodyText}>
-                This setting is optional and is off by default.
-                It uses native device biometrics only. It does
-                not use passkeys, change your account password,
-                or log you out. If your device does not support
-                biometrics or has no biometric enrolled, the
-                app lock cannot be enabled.
-                {Platform.OS === 'web'
-                  ? '\\n\\nWeb preview: you can test the setting and its appearance here, but this switch does not activate Face ID, fingerprint authentication, or automatic app locking in the browser.'
-                  : ''}
-              </Text>
-            </View>
           </>
         );
 
