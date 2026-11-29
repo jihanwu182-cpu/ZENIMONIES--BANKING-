@@ -582,12 +582,9 @@ export default function SettingsScreen({
   const handleBiometricToggle = useCallback(
     async (enabled: boolean) => {
       if (Platform.OS === 'web') {
-        // Browsers cannot invoke Expo's native Face ID / fingerprint prompt.
-        // Do not pretend the setting was enabled in the browser.
-        Alert.alert(
-          'Native App Required',
-          'Face ID and fingerprint authentication can only be enabled in the installed ZENIMONIES app.',
-        );
+        // Browser-only UI simulation so the switch can be tested.
+        // This does not authenticate the customer or activate app locking.
+        setBiometricEnabled(enabled);
         return;
       }
 
@@ -1775,9 +1772,13 @@ export default function SettingsScreen({
             ) : (
               renderSwitch(
                 'Biometric App Lock',
-                biometricEnabled
-                  ? 'Enabled. The app will lock when it moves to the background.'
-                  : 'Disabled. The app will not automatically lock when you leave it.',
+                Platform.OS === 'web'
+                  ? biometricEnabled
+                    ? 'Enabled (preview). Native Face ID or fingerprint is not active in the browser.'
+                    : 'Disabled (preview). Turn on to test the switch; native biometrics require the installed app.'
+                  : biometricEnabled
+                    ? 'Enabled. The app will lock when it moves to the background.'
+                    : 'Disabled. The app will not automatically lock when you leave it.',
                 biometricEnabled,
                 handleBiometricToggle,
               )
