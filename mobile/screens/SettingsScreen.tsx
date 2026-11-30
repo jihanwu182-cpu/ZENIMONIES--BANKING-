@@ -582,9 +582,10 @@ export default function SettingsScreen({
   const handleBiometricToggle = useCallback(
     async (enabled: boolean) => {
       if (Platform.OS === 'web') {
-        // Browser-only UI simulation so the switch can be tested.
-        // This does not authenticate the customer or activate app locking.
-        setBiometricEnabled(enabled);
+        Alert.alert(
+          'Use the ZENIMONIES mobile app',
+          'Face ID and fingerprint app locking can only be enabled in the installed mobile app. A browser cannot activate native biometric security.',
+        );
         return;
       }
 
@@ -1773,9 +1774,7 @@ export default function SettingsScreen({
               renderSwitch(
                 'Biometric App Lock',
                 Platform.OS === 'web'
-                  ? biometricEnabled
-                    ? 'Enabled (preview). Native Face ID or fingerprint is not active in the browser.'
-                    : 'Disabled (preview). Turn on to test the switch; native biometrics require the installed app.'
+                  ? 'Face ID and fingerprint can only be enabled in the installed mobile app.'
                   : biometricEnabled
                     ? 'Enabled. The app will lock when it moves to the background.'
                     : 'Disabled. The app will not automatically lock when you leave it.',
