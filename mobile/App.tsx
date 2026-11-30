@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -16,6 +15,7 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -506,7 +506,15 @@ const getApiErrorMessage = (
 // MAIN APPLICATION
 // ======================================================
 
-function AppContent({ onSessionCleared }: { onSessionCleared: () => void }) {
+function AppContent({
+  onSessionCleared,
+  replacementAuthSession,
+  onUserIdentifierChange,
+}: {
+  onSessionCleared: () => void;
+  replacementAuthSession: AuthSession | null;
+  onUserIdentifierChange: (identifier: string) => void;
+}) {
   const [screen, setScreen] =
     useState<Screen>('welcome');
   useEffect(() => {
@@ -524,6 +532,11 @@ const [profileReturnScreen, setProfileReturnScreen] =
 
   const [session, setSession] =
     useState<AuthSession | null>(null);
+
+  useEffect(() => {
+    const identifier = session?.user?.phone || session?.user?.email || '';
+    onUserIdentifierChange(identifier);
+  }, [session?.user?.phone, session?.user?.email, onUserIdentifierChange]);
 
   const [checkingSession, setCheckingSession] =
     useState(true);
@@ -936,6 +949,30 @@ const electricityRequeryLock = useRef(false);
       },
       [authenticatedFetch]
     );
+
+  // Apply a newly issued token from passcode/password unlock
+  // without resetting the customer's current screen or drafts.
+  useEffect(() => {
+    if (!replacementAuthSession?.token) return;
+    setSession((previous) => previous
+      ? {
+          ...previous,
+          ...replacementAuthSession,
+          user: {
+            ...(previous.user || {}),
+            ...(replacementAuthSession.user || {}),
+          },
+        }
+      : replacementAuthSession
+    );
+    void loadProfile(replacementAuthSession.token).then((profileUser) => {
+      if (!profileUser) return;
+      setSession((previous) => previous && previous.token === replacementAuthSession.token
+        ? { ...previous, user: { ...(previous.user || {}), ...profileUser } }
+        : previous
+      );
+    });
+  }, [replacementAuthSession, loadProfile]);
 
   // ====================================================
   // LOAD TV PLANS
@@ -3212,343 +3249,301 @@ if (screen === 'kyc' && session) {
 }
 
  // ======================================================
-// BIOMETRIC APP-LOCK WRAPPER
-// Native iOS and Android only.
-// Preserves AppContent and the customer's current screen.
+// ZENIMONIES APP LOCK
+// Keeps the customer's current screen mounted while locked.
 // ======================================================
 
 export default function App() {
   const [locked, setLocked] = useState(false);
   const [unlockError, setUnlockError] = useState('');
   const [authenticating, setAuthenticating] = useState(false);
-
+  const [passcodeConfigured, setPasscodeConfigured] = useState(false);
+  const [passcode, setPasscode] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [usePassword, setUsePassword] = useState(false);
+  const [replacementAuthSession, setReplacementAuthSession] = useState<AuthSession | null>(null);
+  const [identifier, setIdentifier] = useState('');
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
   const lockedRef = useRef(false);
   const authenticatingRef = useRef(false);
   const mountedRef = useRef(true);
   const backgroundCheckRef = useRef(0);
+  const biometricAttemptedRef = useRef(false);
+  const biometricEnabledRef = useRef(false);
+
+  const onUserIdentifierChange = useCallback((value: string) => {
+    setIdentifier(value);
+  }, []);
 
   const setLockState = useCallback((value: boolean) => {
     lockedRef.current = value;
-
     if (mountedRef.current) {
       setLocked(value);
-
       if (!value) {
         setUnlockError('');
+        setPasscode('');
+        setPassword('');
+        setUsePassword(false);
       }
     }
   }, []);
 
-  // ------------------------------------------------------
-  // BIOMETRIC AUTHENTICATION
-  // ------------------------------------------------------
-
-  const authenticate = useCallback(async () => {
-    if (
-      Platform.OS === 'web' ||
-      !lockedRef.current ||
-      authenticatingRef.current
-    ) {
-      return;
-    }
-
-    authenticatingRef.current = true;
-
-    if (mountedRef.current) {
-      setAuthenticating(true);
-      setUnlockError('');
-    }
-
+  const loadLockMethods = useCallback(async (token: string) => {
     try {
-      const preferenceEnabled =
-        await getBiometricAppLockEnabled();
+      const response = await fetch(`${API_BASE}/passcode/status`, {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      const status = data?.passcode || data?.data?.passcode || data?.data || data;
+      const exists = Boolean(status?.exists);
+      setPasscodeConfigured(exists);
+      return exists;
+    } catch (error) {
+      console.warn('Unable to load app-lock passcode status:', error);
+      // Fail closed to password fallback if the status cannot be checked.
+      setPasscodeConfigured(false);
+      return false;
+    }
+  }, []);
 
-      if (!preferenceEnabled) {
-        setLockState(false);
-        return;
-      }
-
-      const [hasHardware, isEnrolled] =
-        await Promise.all([
-          LocalAuthentication.hasHardwareAsync(),
-          LocalAuthentication.isEnrolledAsync(),
-        ]);
-
-      // Do not trap a customer if the device no longer
-      // supports the biometric method they enabled.
+  const tryBiometric = useCallback(async () => {
+    if (Platform.OS === 'web' || !lockedRef.current || authenticatingRef.current) return false;
+    authenticatingRef.current = true;
+    setAuthenticating(true);
+    setUnlockError('');
+    try {
+      const [hasHardware, isEnrolled] = await Promise.all([
+        LocalAuthentication.hasHardwareAsync(),
+        LocalAuthentication.isEnrolledAsync(),
+      ]);
       if (!hasHardware || !isEnrolled) {
-        setLockState(false);
-        return;
+        setUnlockError('Biometrics are unavailable. Use your Account Unlock Passcode or password.');
+        return false;
       }
-
-      const result =
-        await LocalAuthentication.authenticateAsync({
-          promptMessage: 'Unlock ZENIMONIES',
-          cancelLabel: 'Cancel',
-          disableDeviceFallback: true,
-        });
-
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Unlock ZENIMONIES',
+        cancelLabel: 'Cancel',
+        disableDeviceFallback: true,
+      });
       if (result.success) {
         setLockState(false);
-      } else {
-        if (mountedRef.current) {
-          setUnlockError(
-            result.error === 'user_cancel'
-              ? 'Authentication cancelled. Please try again to continue.'
-              : 'Authentication was unsuccessful. Please try again.',
-          );
-        }
+        return true;
       }
+      setUnlockError(result.error === 'user_cancel'
+        ? 'Biometric authentication was cancelled. Enter your passcode or choose password instead.'
+        : 'Biometric authentication failed. Enter your passcode or choose password instead.');
+      if (!passcodeConfigured) setUsePassword(true);
+      return false;
     } catch (error) {
-      console.error(
-        'ZENIMONIES biometric authentication failed:',
-        error,
-      );
-
-      // Keep the app locked if authentication encounters
-      // an unexpected error. Do not silently bypass security.
-      if (mountedRef.current) {
-        setUnlockError(
-          'Authentication is unavailable right now. Please try again.',
-        );
-      }
+      console.warn('Biometric authentication failed:', error);
+      setUnlockError('Biometric authentication is unavailable. Use your passcode or password.');
+      if (!passcodeConfigured) setUsePassword(true);
+      return false;
     } finally {
       authenticatingRef.current = false;
-
-      if (mountedRef.current) {
-        setAuthenticating(false);
-      }
+      if (mountedRef.current) setAuthenticating(false);
     }
-  }, [setLockState]);
+  }, [passcodeConfigured, setLockState]);
 
-  // ------------------------------------------------------
-  // STARTUP AND APP BACKGROUND / FOREGROUND
-  // ------------------------------------------------------
+  const unlockWithPasscode = useCallback(async () => {
+    if (passcode.length !== 6 || authenticatingRef.current) return;
+    authenticatingRef.current = true;
+    setAuthenticating(true);
+    setUnlockError('');
+    try {
+      const token = await getAuthToken(AUTH_TOKEN_KEY);
+      if (!token) throw new Error('Your saved session is unavailable. Please use your password.');
+      let response = await fetch(`${API_BASE}/passcode/verify`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ passcode }),
+      });
+      let data = await response.json().catch(() => ({}));
+      if (response.ok && data?.success !== false && data?.verified !== false) {
+        setLockState(false);
+        return;
+      }
+      if (data?.code === 'SESSION_EXPIRED') {
+        response = await fetch(`${API_BASE}/passcode/unlock`, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ passcode }),
+        });
+        data = await response.json().catch(() => ({}));
+        if (response.ok && data?.success === true && data?.token) {
+          const nextSession = data as AuthSession;
+          await setAuthToken(AUTH_TOKEN_KEY, nextSession.token);
+          setReplacementAuthSession(nextSession);
+          setLockState(false);
+          return;
+        }
+      }
+      throw new Error(data?.message || 'Incorrect Account Unlock Passcode. Please try again.');
+    } catch (error: any) {
+      setUnlockError(error?.message || 'Unable to verify your passcode. Please try again.');
+    } finally {
+      authenticatingRef.current = false;
+      if (mountedRef.current) setAuthenticating(false);
+    }
+  }, [passcode, setLockState]);
+
+  const unlockWithPassword = useCallback(async () => {
+    if (!password || !identifier || authenticatingRef.current) {
+      setUnlockError(!identifier ? 'Your registered login details could not be loaded. Please sign in again.' : 'Enter your account password to continue.');
+      return;
+    }
+    authenticatingRef.current = true;
+    setAuthenticating(true);
+    setUnlockError('');
+    try {
+      const response = await fetch(`${AUTH_URL}/login`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.success !== true || !data?.token) {
+        throw new Error(data?.message || 'Incorrect password. Please try again.');
+      }
+      const nextSession = data as AuthSession;
+      await setAuthToken(AUTH_TOKEN_KEY, nextSession.token);
+      setReplacementAuthSession(nextSession);
+      setLockState(false);
+    } catch (error: any) {
+      setUnlockError(error?.message || 'Password verification failed. Please try again.');
+    } finally {
+      authenticatingRef.current = false;
+      if (mountedRef.current) setAuthenticating(false);
+    }
+  }, [identifier, password, setLockState]);
 
   useEffect(() => {
     mountedRef.current = true;
-
-    // The mobile-web build is a browser testing surface.
-    // It must never invoke native biometric authentication.
     if (Platform.OS === 'web') {
       setLockState(false);
-
-      return () => {
-        mountedRef.current = false;
-      };
+      return () => { mountedRef.current = false; };
     }
 
-    const checkAndLockIfEnabled = async (
-      expectedBackgroundCheck?: number,
-    ) => {
+    const checkAndLock = async (checkId?: number) => {
       try {
-        const [savedToken, preferenceEnabled] =
-          await Promise.all([
-            getAuthToken(AUTH_TOKEN_KEY),
-            getBiometricAppLockEnabled(),
-          ]);
-
-        if (!mountedRef.current) {
-          return;
-        }
-
-        // If this check was started during backgrounding,
-        // ignore it if the app has since returned to active.
-        if (
-          expectedBackgroundCheck !== undefined &&
-          (
-            expectedBackgroundCheck !==
-              backgroundCheckRef.current ||
-            AppState.currentState !== 'background'
-          )
-        ) {
-          return;
-        }
-
-        // No saved session means there is nothing to lock.
-        if (!savedToken) {
-          setLockState(false);
-          return;
-        }
-
-        // Biometric protection is optional and OFF by default.
-        if (!preferenceEnabled) {
-          setLockState(false);
-          return;
-        }
-
-        const [hasHardware, isEnrolled] =
-          await Promise.all([
-            LocalAuthentication.hasHardwareAsync(),
-            LocalAuthentication.isEnrolledAsync(),
-          ]);
-
-        if (!mountedRef.current) {
-          return;
-        }
-
-        if (
-          expectedBackgroundCheck !== undefined &&
-          (
-            expectedBackgroundCheck !==
-              backgroundCheckRef.current ||
-            AppState.currentState !== 'background'
-          )
-        ) {
-          return;
-        }
-
-        if (!hasHardware || !isEnrolled) {
-          setLockState(false);
-          return;
-        }
-
+        const [token, biometricPref] = await Promise.all([
+          getAuthToken(AUTH_TOKEN_KEY),
+          getBiometricAppLockEnabled(),
+        ]);
+        if (!mountedRef.current) return;
+        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
+        if (!token) { setLockState(false); return; }
+        setBiometricEnabled(biometricPref);
+        biometricEnabledRef.current = biometricPref;
+        const hasPasscode = await loadLockMethods(token);
+        setUsePassword(!biometricPref && !hasPasscode);
+        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
         setLockState(true);
+        biometricAttemptedRef.current = false;
       } catch (error) {
-        console.warn(
-          'Unable to check biometric app-lock settings:',
-          error,
-        );
-
-        if (mountedRef.current) {
-          setLockState(false);
-        }
+        console.warn('Unable to initialize ZENIMONIES app lock:', error);
       }
     };
 
-    // At startup, require biometrics only if the customer
-    // previously enabled the feature on this device.
-    void checkAndLockIfEnabled();
-
-    const subscription =
-      AppState.addEventListener('change', (state) => {
-        if (state === 'background') {
-          const checkId =
-            ++backgroundCheckRef.current;
-
-          void checkAndLockIfEnabled(checkId);
-          return;
+    void checkAndLock();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background' || state === 'inactive') {
+        const id = ++backgroundCheckRef.current;
+        void checkAndLock(id);
+        return;
+      }
+      if (state === 'active') {
+        backgroundCheckRef.current += 1;
+        if (lockedRef.current && biometricEnabledRef.current && !biometricAttemptedRef.current) {
+          biometricAttemptedRef.current = true;
+          requestAnimationFrame(() => { void tryBiometric(); });
         }
-
-        if (state === 'active') {
-          // Invalidate an unfinished background check.
-          backgroundCheckRef.current += 1;
-
-          if (lockedRef.current) {
-            requestAnimationFrame(() => {
-              void authenticate();
-            });
-          }
-        }
-      });
-
+      }
+    });
     return () => {
       mountedRef.current = false;
       backgroundCheckRef.current += 1;
       subscription.remove();
     };
-  }, [authenticate, setLockState]);
+  }, [loadLockMethods, setLockState, tryBiometric]);
 
-  // ------------------------------------------------------
-  // SESSION CLEARED
-  // ------------------------------------------------------
-
-  const handleSessionCleared = useCallback(() => {
-    setLockState(false);
-  }, [setLockState]);
-
-  // ------------------------------------------------------
-  // MOBILE WEB
-  // ------------------------------------------------------
+  const handleSessionCleared = useCallback(() => setLockState(false), [setLockState]);
 
   if (Platform.OS === 'web') {
-    return (
-      <AppContent
-        onSessionCleared={handleSessionCleared}
-      />
-    );
+    return <AppContent onSessionCleared={handleSessionCleared} replacementAuthSession={replacementAuthSession} onUserIdentifierChange={onUserIdentifierChange} />;
   }
 
-  // ------------------------------------------------------
-  // NATIVE APP
-  // ------------------------------------------------------
+  const maskedIdentifier = identifier
+    ? identifier.includes('@')
+      ? `${identifier.slice(0, 2)}••••${identifier.slice(identifier.indexOf('@'))}`
+      : `${identifier.slice(0, 4)}••••${identifier.slice(-3)}`
+    : 'Your registered phone number';
 
   return (
     <View style={styles.appRoot}>
-      {/* Keep the customer's current screen mounted. */}
-      <AppContent
-        onSessionCleared={handleSessionCleared}
-      />
-
-      <Modal
-        visible={locked}
-        animationType="fade"
-        presentationStyle="fullScreen"
-        onRequestClose={() => {
-          // Remain locked until biometric authentication
-          // succeeds or the preference is disabled.
-        }}
-        statusBarTranslucent={false}
-      >
+      <AppContent onSessionCleared={handleSessionCleared} replacementAuthSession={replacementAuthSession} onUserIdentifierChange={onUserIdentifierChange} />
+      <Modal visible={locked} animationType="fade" presentationStyle="fullScreen" onRequestClose={() => {}} statusBarTranslucent={false}>
         <SafeAreaView style={styles.biometricContainer}>
           <StatusBar barStyle="dark-content" />
-
           <View style={styles.biometricContent}>
-            <View style={styles.biometricLogo}>
-              <Text style={styles.biometricLogoText}>
-                Z
-              </Text>
-            </View>
-
-            <Text style={styles.biometricBrand}>
-              ZENIMONIES
-            </Text>
-
-            <Text style={styles.biometricTitle}>
-              Your account is protected
-            </Text>
-
-            <Text style={styles.biometricDescription}>
-              Authenticate to securely continue where you left off.
-            </Text>
-
-            <View style={styles.biometricIcon}>
-              <Text style={styles.biometricIconText}>
-                ◉
-              </Text>
-            </View>
-
-            <Text
-              style={
-                unlockError
-                  ? styles.biometricError
-                  : styles.biometricHint
-              }
-            >
-              {unlockError ||
-                'Use Face ID or your registered fingerprint to continue.'}
-            </Text>
-
-            <TouchableOpacity
-              style={styles.biometricButton}
-              onPress={() => {
-                void authenticate();
-              }}
-              activeOpacity={0.85}
-              disabled={authenticating}
-            >
-              {authenticating ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.biometricButtonText}>
-                  Unlock ZENIMONIES
-                </Text>
-              )}
+            <View style={styles.biometricLogo}><Text style={styles.biometricLogoText}>Z</Text></View>
+            <Text style={styles.biometricBrand}>ZENIMONIES</Text>
+            {usePassword ? (
+              <>
+                <Text style={styles.biometricTitle}>Welcome back!</Text>
+                <Text style={styles.biometricDescription}>{maskedIdentifier}</Text>
+                <TextInput
+                  style={styles.lockInput}
+                  value={password}
+                  onChangeText={(value) => { setPassword(value); setUnlockError(''); }}
+                  placeholder="Enter your account password"
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!authenticating}
+                />
+                <TouchableOpacity onPress={() => setShowPassword((value) => !value)} style={styles.lockTextAction}>
+                  <Text style={styles.lockActionText}>{showPassword ? 'Hide password' : 'Show password'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.biometricButton} onPress={() => void unlockWithPassword()} disabled={authenticating}>
+                  {authenticating ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.biometricButtonText}>Login</Text>}
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.lockTextAction} onPress={() => { setUsePassword(false); setPassword(''); setUnlockError(''); }}>
+                  <Text style={styles.lockActionText}>Use Account Unlock Passcode</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.lockTextAction} onPress={() => setUnlockError('Use Forgot Password on the ZENIMONIES sign-in screen to reset your account password.') }>
+                  <Text style={styles.lockActionText}>Forgot Password?</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={styles.biometricTitle}>Unlock your account</Text>
+                <Text style={styles.biometricDescription}>Enter your six-digit Account Unlock Passcode to continue.</Text>
+                {passcodeConfigured ? (
+                  <TextInput
+                    style={styles.lockInput}
+                    value={passcode}
+                    onChangeText={(value) => { setPasscode(value.replace(/\D/g, '').slice(0, 6)); setUnlockError(''); }}
+                    placeholder="6-digit Account Unlock Passcode"
+                    keyboardType="number-pad"
+                    secureTextEntry
+                    maxLength={6}
+                    editable={!authenticating}
+                  />
+                ) : (
+                  <Text style={styles.biometricHint}>Use your account password to unlock ZENIMONIES.</Text>
+                )}
+                {passcodeConfigured && <TouchableOpacity style={styles.biometricButton} onPress={() => void unlockWithPasscode()} disabled={authenticating || passcode.length !== 6}>
+                  {authenticating ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.biometricButtonText}>Unlock ZENIMONIES</Text>}
+                </TouchableOpacity>}
+              </>
+            )}
+            {!!unlockError && <Text style={styles.biometricError}>{unlockError}</Text>}
+            <TouchableOpacity style={styles.lockPasswordFooter} onPress={() => { setUsePassword(true); setPassword(''); setUnlockError(''); }}>
+              <Text style={styles.lockActionText}>Use Password Instead</Text>
             </TouchableOpacity>
-
-            <Text style={styles.biometricFooter}>
-              SECURE  •  SIMPLE  •  SMART
-            </Text>
+            <Text style={styles.biometricFooter}>SECURE  •  SIMPLE  •  SMART</Text>
           </View>
         </SafeAreaView>
       </Modal>
@@ -3675,6 +3670,23 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     color: '#98A69D',
   },
+
+  lockInput: {
+    width: '100%',
+    minHeight: 56,
+    borderWidth: 1,
+    borderColor: '#DDE5DE',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    marginTop: 28,
+    color: '#172018',
+    backgroundColor: '#FFFFFF',
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  lockTextAction: { marginTop: 14, padding: 8 },
+  lockPasswordFooter: { marginTop: 30, padding: 10 },
+  lockActionText: { color: '#087A45', fontSize: 14, fontWeight: '700' },
 
   container: {
     flex: 1,
