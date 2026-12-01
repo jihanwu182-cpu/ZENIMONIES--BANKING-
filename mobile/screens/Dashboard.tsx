@@ -81,6 +81,7 @@ type IconName =
 
 // ======================================================
 // QUICK ACTIONS
+// Four items per row — Withdraw removed
 // ======================================================
 
 const quickActions: {
@@ -102,11 +103,6 @@ const quickActions: {
     title: 'Send to\nZENIMONIES',
     icon: 'send',
     action: 'internal-transfer',
-  },
-  {
-    title: 'Withdraw',
-    icon: 'arrow-down',
-    action: 'withdraw',
   },
   {
     title: 'Airtime',
@@ -1027,15 +1023,17 @@ const createStyles = (
       fontWeight: '700',
     },
 
+    // FOUR-COLUMN QUICK ACTION GRID
+
     quickActionsGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       justifyContent: 'space-between',
-      rowGap: 13,
+      rowGap: 16,
     },
 
     quickActionItem: {
-      width: '16.1%',
+      width: '23.5%',
       minWidth: 0,
       alignItems: 'center',
     },
