@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -3259,6 +3258,7 @@ export default function App() {
   const [unlockError, setUnlockError] = useState('');
   const [authenticating, setAuthenticating] = useState(false);
   const [passcodeConfigured, setPasscodeConfigured] = useState(false);
+  const [passcodeLocked, setPasscodeLocked] = useState(false);
   const [passcode, setPasscode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -3272,9 +3272,11 @@ export default function App() {
   const backgroundCheckRef = useRef(0);
   const biometricAttemptedRef = useRef(false);
   const biometricEnabledRef = useRef(false);
+  const passcodeLockedRef = useRef(false);
 
   const onUserIdentifierChange = useCallback((value: string) => {
-    setIdentifier(value);
+    const normalized = String(value || '').trim();
+    if (normalized) setIdentifier(normalized);
   }, []);
 
   const setLockState = useCallback((value: boolean) => {
@@ -3298,13 +3300,36 @@ export default function App() {
       const data = await response.json().catch(() => ({}));
       const status = data?.passcode || data?.data?.passcode || data?.data || data;
       const exists = Boolean(status?.exists);
+      const isLocked = Boolean(status?.locked);
       setPasscodeConfigured(exists);
+      setPasscodeLocked(isLocked);
+      passcodeLockedRef.current = isLocked;
+      if (isLocked) setUsePassword(true);
       return exists;
     } catch (error) {
       console.warn('Unable to load app-lock passcode status:', error);
       // Fail closed to password fallback if the status cannot be checked.
       setPasscodeConfigured(false);
+      setPasscodeLocked(false);
+      passcodeLockedRef.current = false;
       return false;
+    }
+  }, []);
+
+  const loadRegisteredIdentifier = useCallback(async (token: string) => {
+    try {
+      const response = await fetch(`${AUTH_URL}/me`, {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      const user = data?.user || data?.data?.user || data?.data || {};
+      const loginIdentifier = String(user?.phone || user?.email || '').trim();
+      if (loginIdentifier) setIdentifier(loginIdentifier);
+      return loginIdentifier;
+    } catch (error) {
+      console.warn('Unable to load registered login identifier:', error);
+      return '';
     }
   }, []);
 
@@ -3365,6 +3390,13 @@ export default function App() {
         setLockState(false);
         return;
       }
+      if (data?.code === 'PASSCODE_LOCKED' || response.status === 429) {
+        setPasscodeLocked(true);
+        setUsePassword(true);
+        setPasscode('');
+        setUnlockError(data?.message || 'Your Account Unlock Passcode is temporarily locked. Please use your account password.');
+        return;
+      }
       if (data?.code === 'SESSION_EXPIRED') {
         response = await fetch(`${API_BASE}/passcode/unlock`, {
           method: 'POST',
@@ -3410,6 +3442,8 @@ export default function App() {
       const nextSession = data as AuthSession;
       await setAuthToken(AUTH_TOKEN_KEY, nextSession.token);
       setReplacementAuthSession(nextSession);
+      const returnedIdentifier = String(nextSession.user?.phone || nextSession.user?.email || '').trim();
+      if (returnedIdentifier) setIdentifier(returnedIdentifier);
       setLockState(false);
     } catch (error: any) {
       setUnlockError(error?.message || 'Password verification failed. Please try again.');
@@ -3421,6 +3455,35 @@ export default function App() {
 
   useEffect(() => {
     mountedRef.current = true;
+    if (Platform.OS === 'web') {
+      let webCheckInProgress = false;
+      const handleVisibilityChange = async () => {
+        if (document.visibilityState === 'hidden' || webCheckInProgress) return;
+        webCheckInProgress = true;
+        try {
+          const token = await getAuthToken(AUTH_TOKEN_KEY);
+          if (!mountedRef.current || !token) return;
+          await Promise.all([loadLockMethods(token), loadRegisteredIdentifier(token)]);
+          setBiometricEnabled(false);
+          setUsePassword(!passcodeConfigured || passcodeLockedRef.current);
+          setLockState(true);
+        } catch (error) {
+          console.warn('Unable to restore browser app lock:', error);
+        } finally {
+          webCheckInProgress = false;
+        }
+      };
+      const handlePageHide = () => {
+        // The next visible return performs the lock. Do not lock during initial page load.
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('pagehide', handlePageHide);
+      return () => {
+        mountedRef.current = false;
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('pagehide', handlePageHide);
+      };
+    }
 
     const checkAndLock = async (checkId?: number) => {
       try {
@@ -3429,13 +3492,14 @@ export default function App() {
           getBiometricAppLockEnabled(),
         ]);
         if (!mountedRef.current) return;
-        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || (Platform.OS === 'web' ? (typeof document === 'undefined' || document.visibilityState !== 'hidden') : AppState.currentState !== 'background'))) return;
+        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
         if (!token) { setLockState(false); return; }
         setBiometricEnabled(biometricPref);
         biometricEnabledRef.current = biometricPref;
         const hasPasscode = await loadLockMethods(token);
-        setUsePassword(!biometricPref && !hasPasscode);
-        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || (Platform.OS === 'web' ? (typeof document === 'undefined' || document.visibilityState !== 'hidden') : AppState.currentState !== 'background'))) return;
+        await loadRegisteredIdentifier(token);
+        setUsePassword(!biometricPref && (!hasPasscode || passcodeLockedRef.current));
+        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
         setLockState(true);
         biometricAttemptedRef.current = false;
       } catch (error) {
@@ -3452,38 +3516,24 @@ export default function App() {
       }
       if (state === 'active') {
         backgroundCheckRef.current += 1;
-        if (Platform.OS !== 'web' && lockedRef.current && biometricEnabledRef.current && !biometricAttemptedRef.current) {
+        if (lockedRef.current && biometricEnabledRef.current && !biometricAttemptedRef.current) {
           biometricAttemptedRef.current = true;
           requestAnimationFrame(() => { void tryBiometric(); });
         }
       }
     });
-
-    // Chrome and other browsers report tab/app backgrounding through
-    // document.visibilitychange rather than React Native AppState.
-    const handleBrowserVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        const id = ++backgroundCheckRef.current;
-        void checkAndLock(id);
-      } else if (document.visibilityState === 'visible') {
-        backgroundCheckRef.current += 1;
-      }
-    };
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleBrowserVisibility);
-    }
-
     return () => {
       mountedRef.current = false;
       backgroundCheckRef.current += 1;
       subscription.remove();
-      if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleBrowserVisibility);
-      }
     };
-  }, [loadLockMethods, setLockState, tryBiometric]);
+  }, [loadLockMethods, loadRegisteredIdentifier, setLockState, tryBiometric]);
 
   const handleSessionCleared = useCallback(() => setLockState(false), [setLockState]);
+
+  if (Platform.OS === 'web') {
+    return <AppContent onSessionCleared={handleSessionCleared} replacementAuthSession={replacementAuthSession} onUserIdentifierChange={onUserIdentifierChange} />;
+  }
 
   const maskedIdentifier = identifier
     ? identifier.includes('@')
