@@ -2816,7 +2816,7 @@ function createStyles(colors: any) {
     themeRadioSelected: {
       color: colors.primary,
     },
-
+ 
     // SUPPORT CATEGORIES
 
     categoryList: {
