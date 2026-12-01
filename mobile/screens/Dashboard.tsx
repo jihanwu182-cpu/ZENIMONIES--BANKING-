@@ -81,7 +81,7 @@ type IconName =
 
 // ======================================================
 // QUICK ACTIONS
-// Four items per row — Withdraw removed
+// Eight actions — four items per row
 // ======================================================
 
 const quickActions: {
@@ -114,17 +114,6 @@ const quickActions: {
     icon: 'signal',
     action: 'data',
   },
-];
-
-// ======================================================
-// OTHER SERVICES
-// ======================================================
-
-const serviceActions: {
-  title: string;
-  icon: IconName;
-  action: DashboardAction;
-}[] = [
   {
     title: 'TV',
     icon: 'television',
@@ -576,47 +565,6 @@ export default function Dashboard({
             </View>
           </View>
 
-          {/* OTHER SERVICES */}
-
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>
-                Other Services
-              </Text>
-
-              <TouchableOpacity
-                onPress={() => handleAction('bills')}
-              >
-                <Text style={styles.viewAll}>
-                  View all ›
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.servicesCard}>
-              {serviceActions.map((item) => (
-                <TouchableOpacity
-                  key={item.title}
-                  style={styles.serviceItem}
-                  onPress={() => handleAction(item.action)}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.serviceIcon}>
-                    <MaterialCommunityIcons
-                      name={item.icon}
-                      size={24}
-                      color={colors.primary}
-                    />
-                  </View>
-
-                  <Text style={styles.serviceTitle}>
-                    {item.title}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
           {/* RECENT TRANSACTIONS */}
 
           <View style={styles.section}>
@@ -1029,7 +977,7 @@ const createStyles = (
       flexDirection: 'row',
       flexWrap: 'wrap',
       justifyContent: 'space-between',
-      rowGap: 16,
+      rowGap: 18,
     },
 
     quickActionItem: {
@@ -1039,9 +987,9 @@ const createStyles = (
     },
 
     quickActionIcon: {
-      width: 43,
-      height: 43,
-      borderRadius: 13,
+      width: 48,
+      height: 48,
+      borderRadius: 15,
       backgroundColor: colors.surface,
       alignItems: 'center',
       justifyContent: 'center',
@@ -1051,44 +999,11 @@ const createStyles = (
 
     quickActionTitle: {
       color: colors.text,
-      fontSize: 8,
-      fontWeight: '700',
-      marginTop: 6,
-      textAlign: 'center',
-      lineHeight: 11,
-    },
-
-    servicesCard: {
-      backgroundColor: colors.surface,
-      borderRadius: 17,
-      paddingVertical: 14,
-      paddingHorizontal: 5,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-
-    serviceItem: {
-      alignItems: 'center',
-      width: '19%',
-    },
-
-    serviceIcon: {
-      width: 43,
-      height: 43,
-      borderRadius: 14,
-      backgroundColor: colors.primaryLight,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-
-    serviceTitle: {
-      color: colors.text,
       fontSize: 9,
       fontWeight: '700',
       marginTop: 7,
       textAlign: 'center',
+      lineHeight: 13,
     },
 
     emptyTransactions: {
