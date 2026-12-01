@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useEffect,
@@ -3420,10 +3421,6 @@ export default function App() {
 
   useEffect(() => {
     mountedRef.current = true;
-    if (Platform.OS === 'web') {
-      setLockState(false);
-      return () => { mountedRef.current = false; };
-    }
 
     const checkAndLock = async (checkId?: number) => {
       try {
@@ -3432,13 +3429,13 @@ export default function App() {
           getBiometricAppLockEnabled(),
         ]);
         if (!mountedRef.current) return;
-        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
+        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || (Platform.OS === 'web' ? (typeof document === 'undefined' || document.visibilityState !== 'hidden') : AppState.currentState !== 'background'))) return;
         if (!token) { setLockState(false); return; }
         setBiometricEnabled(biometricPref);
         biometricEnabledRef.current = biometricPref;
         const hasPasscode = await loadLockMethods(token);
         setUsePassword(!biometricPref && !hasPasscode);
-        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
+        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || (Platform.OS === 'web' ? (typeof document === 'undefined' || document.visibilityState !== 'hidden') : AppState.currentState !== 'background'))) return;
         setLockState(true);
         biometricAttemptedRef.current = false;
       } catch (error) {
@@ -3455,24 +3452,38 @@ export default function App() {
       }
       if (state === 'active') {
         backgroundCheckRef.current += 1;
-        if (lockedRef.current && biometricEnabledRef.current && !biometricAttemptedRef.current) {
+        if (Platform.OS !== 'web' && lockedRef.current && biometricEnabledRef.current && !biometricAttemptedRef.current) {
           biometricAttemptedRef.current = true;
           requestAnimationFrame(() => { void tryBiometric(); });
         }
       }
     });
+
+    // Chrome and other browsers report tab/app backgrounding through
+    // document.visibilitychange rather than React Native AppState.
+    const handleBrowserVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        const id = ++backgroundCheckRef.current;
+        void checkAndLock(id);
+      } else if (document.visibilityState === 'visible') {
+        backgroundCheckRef.current += 1;
+      }
+    };
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleBrowserVisibility);
+    }
+
     return () => {
       mountedRef.current = false;
       backgroundCheckRef.current += 1;
       subscription.remove();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleBrowserVisibility);
+      }
     };
   }, [loadLockMethods, setLockState, tryBiometric]);
 
   const handleSessionCleared = useCallback(() => setLockState(false), [setLockState]);
-
-  if (Platform.OS === 'web') {
-    return <AppContent onSessionCleared={handleSessionCleared} replacementAuthSession={replacementAuthSession} onUserIdentifierChange={onUserIdentifierChange} />;
-  }
 
   const maskedIdentifier = identifier
     ? identifier.includes('@')
