@@ -1,4 +1,5 @@
 
+
 const pool = require('../config/database');
 
 const {
@@ -7,43 +8,23 @@ const {
 
 // ============================================================
 // ZENIMONIES — VTPASS ELECTRICITY REQUERY
-//
-// - Does not initiate another purchase.
-// - Uses the original saved VTPass request ID.
-// - Checks transaction ownership.
-// - Completes confirmed deliveries.
-// - Refunds confirmed failures exactly once.
-// - Keeps uncertain responses pending.
-// - Stops token recovery when VTPass returns code 019.
-// - Never debits or refunds an already-completed payment.
 // ============================================================
 
 const FINAL_FAILURE_CODES = new Set([
-  '010',
-  '011',
-  '012',
-  '013',
-  '016',
-  '017',
-  '018',
-  '021',
-  '022',
-  '023',
-  '024',
-  '027',
-  '028',
-  '030',
-  '034',
-  '035',
-  '040',
-  '091',
+  '010', '011', '012', '013', '016', '017', '018',
+  '021', '022', '023', '024', '027', '028', '030',
+  '034', '035', '040', '091',
 ]);
+
+const FINAL_STATUSES = [
+  'failed',
+  'cancelled',
+  'refunded',
+];
 
 const getTransactionStatus = (result) => {
   const code = String(result?.code || '').trim();
-  const status = String(result?.status || '')
-    .trim()
-    .toLowerCase();
+  const status = String(result?.status || '').trim().toLowerCase();
 
   if (code === '000' && status === 'delivered') {
     return 'completed';
@@ -53,8 +34,6 @@ const getTransactionStatus = (result) => {
     return 'failed';
   }
 
-  // Initiated, pending, unknown, and unclear responses
-  // must never trigger an automatic refund.
   return 'processing';
 };
 
@@ -69,24 +48,73 @@ const getProviderReference = (result) =>
   result?.rawResponse?.content?.transactions?.transactionId ||
   null;
 
-const getElectricityToken = (result) =>
-  result?.token ||
-  result?.Token ||
-  result?.purchased_code ||
-  result?.rawResponse?.token ||
-  result?.rawResponse?.Token ||
-  result?.rawResponse?.purchased_code ||
-  result?.rawResponse?.content?.transactions?.token ||
-  result?.rawResponse?.content?.transactions?.purchased_code ||
-  null;
+const firstNonEmpty = (values) => {
+  for (const value of values) {
+    if (value === undefined || value === null) continue;
 
-const getElectricityUnits = (result) =>
-  result?.units ||
-  result?.Units ||
-  result?.rawResponse?.units ||
-  result?.rawResponse?.Units ||
-  result?.rawResponse?.content?.transactions?.units ||
-  null;
+    const normalized = String(value).trim();
+
+    if (normalized) return normalized;
+  }
+
+  return null;
+};
+
+const getElectricityToken = (result) => {
+  const raw = result?.rawResponse || {};
+  const content = raw?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
+
+  return firstNonEmpty([
+    result?.token,
+    result?.Token,
+    result?.purchased_code,
+    result?.PurchasedCode,
+
+    raw?.token,
+    raw?.Token,
+    raw?.purchased_code,
+    raw?.PurchasedCode,
+    raw?.token_number,
+    raw?.tokenNumber,
+
+    content?.token,
+    content?.Token,
+    content?.purchased_code,
+    content?.PurchasedCode,
+
+    transactions?.token,
+    transactions?.Token,
+    transactions?.purchased_code,
+    transactions?.PurchasedCode,
+
+    extras?.token,
+    extras?.Token,
+    extras?.purchased_code,
+    extras?.PurchasedCode,
+  ]);
+};
+
+const getElectricityUnits = (result) => {
+  const raw = result?.rawResponse || {};
+  const content = raw?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
+
+  return firstNonEmpty([
+    result?.units,
+    result?.Units,
+    raw?.units,
+    raw?.Units,
+    content?.units,
+    content?.Units,
+    transactions?.units,
+    transactions?.Units,
+    extras?.units,
+    extras?.Units,
+  ]);
+};
 
 const serializeResponse = (result) => {
   try {
@@ -157,8 +185,7 @@ const requeryElectricityPayment = async (req, res) => {
       FROM bill_payments bp
       INNER JOIN accounts a
         ON a.id = bp.account_id
-      WHERE
-        bp.reference = $1
+      WHERE bp.reference = $1
         AND bp.category = 'electricity'
         AND a.user_id = $2
       LIMIT 1
@@ -187,14 +214,8 @@ const requeryElectricityPayment = async (req, res) => {
   }
 
   // ==========================================================
-  // STEP 2 — RETURN ALREADY FINAL TRANSACTIONS
+  // STEP 2 — CHECK FINAL STATUS AND RECOVERY STOP MARKER
   // ==========================================================
-
-  const finalStatuses = [
-    'failed',
-    'cancelled',
-    'refunded',
-  ];
 
   const completedWithToken =
     bill.status === 'completed' &&
@@ -210,7 +231,7 @@ const requeryElectricityPayment = async (req, res) => {
     savedProviderResponse?.token_recovery?.stopped === true;
 
   if (
-    finalStatuses.includes(bill.status) ||
+    FINAL_STATUSES.includes(bill.status) ||
     completedWithToken ||
     tokenRecoveryStopped
   ) {
@@ -218,22 +239,30 @@ const requeryElectricityPayment = async (req, res) => {
       success: true,
       status: bill.status,
       refunded: Boolean(bill.refunded),
+      processing:
+        bill.status === 'processing' ||
+        bill.status === 'pending',
+      token_pending:
+        bill.status === 'completed' &&
+        !bill.electricity_token,
       token_recovery_stopped: tokenRecoveryStopped,
       provider_code: tokenRecoveryStopped ? '019' : null,
       message: tokenRecoveryStopped
-        ? 'Your payment is confirmed, but VTPass could not retrieve the electricity token. Please contact customer support.'
+        ? 'VTPass reported a likely duplicate transaction. No new payment or refund was made. Please contact ZENIMONIES support for manual reconciliation.'
         : bill.refunded
-          ? 'Electricity payment failed. Your wallet has already been refunded.'
-          : 'This transaction has already been resolved.',
+          ? 'Electricity payment failed. Your wallet refund has already been recorded.'
+          : completedWithToken
+            ? 'Electricity payment completed and token recovered.'
+            : 'This transaction has already been resolved.',
       reference: bill.reference,
-      electricity_token: bill.electricity_token,
-      token: bill.electricity_token,
-      units: bill.units,
+      electricity_token: bill.electricity_token || null,
+      token: bill.electricity_token || null,
+      units: bill.units || null,
     });
   }
 
   // ==========================================================
-  // STEP 3 — CHECK SAVED VTPASS REQUEST ID
+  // STEP 3 — REQUIRE ORIGINAL VTPASS REQUEST ID
   // ==========================================================
 
   if (!bill.provider_request_id) {
@@ -263,26 +292,24 @@ const requeryElectricityPayment = async (req, res) => {
       error.message
     );
 
-    // A requery error is not proof of a failed purchase.
     return res.status(202).json({
       success: true,
       processing: true,
-      status: 'processing',
+      status:
+        bill.status === 'completed'
+          ? 'completed'
+          : 'processing',
+      token_pending:
+        bill.status === 'completed' &&
+        !bill.electricity_token,
       message:
-        'Your electricity payment is still being checked. Please do not submit another payment.',
+        'Your original electricity transaction is being checked. Please do not submit another payment.',
       reference: bill.reference,
     });
   }
 
-  console.log(
-    '[ELECTRICITY REQUERY TARGET]',
-    JSON.stringify({
-      reference: bill.reference,
-      providerRequestId: bill.provider_request_id,
-      paymentStatus: bill.status,
-      hasSavedToken: Boolean(bill.electricity_token),
-    })
-  );
+  const providerCode =
+    String(providerResult?.code || '').trim();
 
   const resolvedStatus =
     getTransactionStatus(providerResult);
@@ -302,20 +329,23 @@ const requeryElectricityPayment = async (req, res) => {
   const providerResponse =
     serializeResponse(providerResult);
 
-  const providerCode =
-  String(providerResult?.code || '').trim();
+  console.log(
+    '[ELECTRICITY REQUERY TARGET]',
+    JSON.stringify({
+      reference: bill.reference,
+      providerRequestId: bill.provider_request_id,
+      paymentStatus: bill.status,
+      providerCode,
+      providerStatus: providerResult?.status || null,
+      resolvedStatus,
+      hasSavedToken: Boolean(bill.electricity_token),
+      hasReturnedToken: Boolean(electricityToken),
+      hasUnits: Boolean(units),
+    })
+  );
+
   // ==========================================================
-  // STOP AUTOMATIC RECOVERY ON VTPASS CODE 019
-  //
-  // Applies to completed AND processing payments.
-  //
-  // IMPORTANT:
-  // - Do not initiate another purchase.
-  // - Do not debit the wallet.
-  // - Do not refund the wallet.
-  // - Preserve the existing payment status.
-  // - Preserve existing provider response metadata.
-  // - Stop future automatic requery attempts.
+  // STEP 5 — STOP AUTOMATIC RECOVERY ON CODE 019
   // ==========================================================
 
   if (providerCode === '019') {
@@ -324,7 +354,7 @@ const requeryElectricityPayment = async (req, res) => {
     try {
       await client.query('BEGIN');
 
-      const lockedBill = await client.query(
+      const lockedResult = await client.query(
         `
         SELECT
           id,
@@ -340,18 +370,14 @@ const requeryElectricityPayment = async (req, res) => {
         [bill.id]
       );
 
-      if (lockedBill.rows.length === 0) {
+      if (lockedResult.rows.length === 0) {
         throw new Error(
           'Electricity transaction not found during recovery stop.'
         );
       }
 
-      const currentBill = lockedBill.rows[0];
+      const currentBill = lockedResult.rows[0];
 
-      const currentStatus = currentBill.status;
-
-      // Preserve the existing payment status.
-      // Code 019 is not proof that the original payment failed.
       await client.query(
         `
         UPDATE bill_payments
@@ -364,12 +390,12 @@ const requeryElectricityPayment = async (req, res) => {
               jsonb_build_object(
                 'stopped', true,
                 'provider_code', '019',
-                'response_description', $1,
+                'response_description', $1::text,
                 'response', $2::jsonb,
                 'checked_at', CURRENT_TIMESTAMP
               )
             ),
-          provider_response_message = $1
+          provider_response_message = $1::text
         WHERE id = $3
         `,
         [
@@ -387,7 +413,7 @@ const requeryElectricityPayment = async (req, res) => {
         JSON.stringify({
           reference: currentBill.reference,
           providerCode: '019',
-          paymentStatusPreserved: currentStatus,
+          paymentStatusPreserved: currentBill.status,
           hasSavedToken: Boolean(
             currentBill.electricity_token
           ),
@@ -396,9 +422,15 @@ const requeryElectricityPayment = async (req, res) => {
 
       return res.status(200).json({
         success: true,
-        status: currentStatus,
+        status: currentBill.status,
         refunded: false,
-        processing: currentStatus !== 'completed',
+        processing:
+          ['processing', 'pending'].includes(
+            currentBill.status
+          ),
+        token_pending:
+          currentBill.status === 'completed' &&
+          !currentBill.electricity_token,
         token_recovery_stopped: true,
         provider_code: '019',
         reference: currentBill.reference,
@@ -409,7 +441,7 @@ const requeryElectricityPayment = async (req, res) => {
         units:
           currentBill.units || null,
         message:
-          'VTPass reported a likely duplicate transaction. No new payment or refund was made. Automatic token recovery has been stopped. Please contact ZENIMONIES customer support for manual reconciliation.',
+          'VTPass reported a likely duplicate transaction. No new payment or refund was made. Automatic token recovery has stopped. Please contact ZENIMONIES support for manual reconciliation.',
       });
     } catch (error) {
       try {
@@ -425,8 +457,11 @@ const requeryElectricityPayment = async (req, res) => {
         success: true,
         processing: true,
         status: bill.status,
+        token_pending:
+          bill.status === 'completed' &&
+          !bill.electricity_token,
         message:
-          'Your original payment status has not been changed. Token recovery could not be stopped automatically. Please contact customer support for manual reconciliation.',
+          'The original payment status has not been changed. The recovery-stop marker could not be saved. Please contact support for manual reconciliation.',
         reference: bill.reference,
       });
     } finally {
@@ -435,7 +470,10 @@ const requeryElectricityPayment = async (req, res) => {
   }
 
   // ==========================================================
-  // STEP 5 — COMPLETE CONFIRMED DELIVERY
+  // STEP 6 — COMPLETE CONFIRMED PROVIDER DELIVERY
+  //
+  // Payment may be confirmed while token is still missing.
+  // Keep the transaction eligible for requery until token exists.
   // ==========================================================
 
   if (resolvedStatus === 'completed') {
@@ -444,13 +482,15 @@ const requeryElectricityPayment = async (req, res) => {
     try {
       await client.query('BEGIN');
 
-      const lockedBill = await client.query(
+      const lockedResult = await client.query(
         `
         SELECT
           id,
           account_id,
           reference,
-          status
+          status,
+          electricity_token,
+          units
         FROM bill_payments
         WHERE id = $1
         FOR UPDATE
@@ -458,25 +498,40 @@ const requeryElectricityPayment = async (req, res) => {
         [bill.id]
       );
 
-      if (lockedBill.rows.length === 0) {
-        throw new Error('Electricity transaction not found.');
+      if (lockedResult.rows.length === 0) {
+        throw new Error(
+          'Electricity transaction not found.'
+        );
       }
 
-      const currentBill = lockedBill.rows[0];
+      const currentBill = lockedResult.rows[0];
 
       if (
-        ['completed', 'failed', 'cancelled', 'refunded']
-          .includes(currentBill.status)
+        ['failed', 'cancelled', 'refunded'].includes(
+          currentBill.status
+        )
       ) {
         await client.query('COMMIT');
 
         return res.status(200).json({
           success: true,
           status: currentBill.status,
-          message: 'Transaction has already been resolved.',
-          reference: bill.reference,
+          refunded: currentBill.status === 'refunded',
+          message:
+            'Transaction has already been resolved.',
+          reference: currentBill.reference,
         });
       }
+
+      const finalToken =
+        electricityToken ||
+        currentBill.electricity_token ||
+        null;
+
+      const finalUnits =
+        units ||
+        currentBill.units ||
+        null;
 
       const updateBill = await client.query(
         `
@@ -491,12 +546,14 @@ const requeryElectricityPayment = async (req, res) => {
             COALESCE($4, electricity_token),
           units =
             COALESCE($5, units),
-          completed_at = CURRENT_TIMESTAMP
+          completed_at =
+            COALESCE(completed_at, CURRENT_TIMESTAMP)
         WHERE id = $6
           AND status IN (
             'processing',
             'pending',
-            'provider_response_unrecognized'
+            'provider_response_unrecognized',
+            'completed'
           )
         `,
         [
@@ -532,17 +589,21 @@ const requeryElectricityPayment = async (req, res) => {
 
       await client.query('COMMIT');
 
+      const tokenAvailable = Boolean(finalToken);
+
       return res.status(200).json({
-        success: true,
+        success: tokenAvailable,
+        payment_confirmed: true,
+        token_pending: !tokenAvailable,
         status: 'completed',
-        message:
-          providerMessage ||
-          'Electricity payment confirmed successfully.',
+        message: tokenAvailable
+          ? 'Electricity payment completed and token recovered.'
+          : 'Payment is confirmed by VTPass, but the electricity token has not been returned yet. Do not pay again. Token recovery remains available.',
         reference: bill.reference,
         provider_reference: providerReference,
-        electricity_token: electricityToken,
-        token: electricityToken,
-        units,
+        electricity_token: finalToken,
+        token: finalToken,
+        units: finalUnits,
       });
     } catch (error) {
       try {
@@ -568,7 +629,7 @@ const requeryElectricityPayment = async (req, res) => {
   }
 
   // ==========================================================
-  // STEP 6 — REFUND CONFIRMED FAILURE
+  // STEP 7 — REFUND CONFIRMED FAILURE ONLY
   // ==========================================================
 
   if (resolvedStatus === 'failed') {
@@ -577,7 +638,7 @@ const requeryElectricityPayment = async (req, res) => {
     try {
       await client.query('BEGIN');
 
-      const lockedBill = await client.query(
+      const lockedResult = await client.query(
         `
         SELECT
           id,
@@ -592,13 +653,14 @@ const requeryElectricityPayment = async (req, res) => {
         [bill.id]
       );
 
-      if (lockedBill.rows.length === 0) {
-        throw new Error('Electricity transaction not found.');
+      if (lockedResult.rows.length === 0) {
+        throw new Error(
+          'Electricity transaction not found.'
+        );
       }
 
-      const currentBill = lockedBill.rows[0];
+      const currentBill = lockedResult.rows[0];
 
-      // A final status means the refund must not run again.
       if (
         ['completed', 'failed', 'cancelled', 'refunded']
           .includes(currentBill.status)
@@ -608,12 +670,14 @@ const requeryElectricityPayment = async (req, res) => {
         return res.status(200).json({
           success: true,
           status: currentBill.status,
-          message: 'Transaction has already been resolved.',
+          message:
+            'Transaction has already been resolved.',
           reference: bill.reference,
         });
       }
 
-      const refundReference = `REF-${bill.reference}`;
+      const refundReference =
+        `REF-${bill.reference}`;
 
       const existingRefund = await client.query(
         `
@@ -627,7 +691,7 @@ const requeryElectricityPayment = async (req, res) => {
       );
 
       if (existingRefund.rows.length > 0) {
-        await client.query(
+        const updateBill = await client.query(
           `
           UPDATE bill_payments
           SET
@@ -650,6 +714,12 @@ const requeryElectricityPayment = async (req, res) => {
             bill.id,
           ]
         );
+
+        if (updateBill.rowCount !== 1) {
+          throw new Error(
+            'Failed to update electricity payment status.'
+          );
+        }
 
         await client.query(
           `
@@ -696,10 +766,11 @@ const requeryElectricityPayment = async (req, res) => {
       );
 
       if (accountUpdate.rowCount !== 1) {
-        throw new Error('Customer wallet refund failed.');
+        throw new Error(
+          'Customer wallet refund failed.'
+        );
       }
 
-      // Deterministic reference prevents duplicate refund entries.
       await client.query(
         `
         INSERT INTO transactions (
@@ -724,7 +795,7 @@ const requeryElectricityPayment = async (req, res) => {
         [
           currentBill.account_id,
           refundAmount,
-          `REF-${bill.reference}`,
+          refundReference,
           `Electricity Refund - ${bill.reference}`,
         ]
       );
@@ -755,7 +826,7 @@ const requeryElectricityPayment = async (req, res) => {
 
       if (updateBill.rowCount !== 1) {
         throw new Error(
-          'Failed to update Electricity payment status.'
+          'Failed to update electricity payment status.'
         );
       }
 
@@ -809,7 +880,7 @@ const requeryElectricityPayment = async (req, res) => {
   }
 
   // ==========================================================
-  // STEP 7 — PENDING OR UNKNOWN RESPONSE
+  // STEP 8 — PENDING OR UNKNOWN RESPONSE
   // ==========================================================
 
   try {
@@ -838,7 +909,7 @@ const requeryElectricityPayment = async (req, res) => {
     );
   } catch (error) {
     console.error(
-      'Unable to save pending Electricity requery response:',
+      'Unable to save pending electricity requery response:',
       error.message
     );
   }
@@ -849,7 +920,7 @@ const requeryElectricityPayment = async (req, res) => {
     status: 'processing',
     message:
       providerMessage ||
-      'Your electricity payment is still processing. Please check again later.',
+      'Your electricity payment is still processing. Please do not submit another payment.',
     reference: bill.reference,
   });
 };
