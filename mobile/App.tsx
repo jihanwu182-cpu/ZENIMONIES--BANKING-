@@ -1282,44 +1282,66 @@ const handleElectricityValidate =
   // ELECTRICITY PAYMENT REQUERY
   // ====================================================
 
-  const handleElectricityRequery =
-    useCallback(
-      async (reference: string) => {
-        if (!session?.token) {
-          throw new Error(
-            'Your session has expired. Please sign in again.'
-          );
-        }
-
-        if (!reference?.trim()) {
-          throw new Error(
-            'Electricity transaction reference is missing.'
-          );
-        }
-
-        const result = await authenticatedPost(
-          `${API_BASE}/bills/electricity/requery/${encodeURIComponent(reference)}`,
-          session.token,
-          {}
+  
+const handleElectricityRequery =
+  useCallback(
+    async (reference: string): Promise<ElectricityResult> => {
+      if (!session?.token) {
+        throw new Error(
+          'Your session has expired. Please sign in again.'
         );
+      }
 
-        const data = result.data || {};
+      if (!reference?.trim()) {
+        throw new Error(
+          'Electricity transaction reference is missing.'
+        );
+      }
 
-        return {
-          ...data,
-          status:
-            data.status ||
-            (result.status === 202
-              ? 'processing'
-              : 'unknown'),
-          success: data.success === true,
-        };
-      },
-      [
-        session?.token,
-        authenticatedPost,
-      ]
-    );
+      const result = await authenticatedPost(
+        `${API_BASE}/bills/electricity/requery/${encodeURIComponent(reference)}`,
+        session.token,
+        {}
+      );
+
+      const data = result.data || {};
+      const status = String(data.status || '').toLowerCase();
+
+      const token =
+        data.electricity_token ||
+        data.token ||
+        data.purchased_code ||
+        null;
+
+      const tokenRecoveryStopped =
+        data.token_recovery_stopped === true;
+
+      const paymentCompleted =
+        ['completed', 'success', 'successful'].includes(status);
+
+      // A handled requery or stopped token recovery
+      // does not prove that electricity was delivered.
+      const confirmedSuccess =
+        paymentCompleted &&
+        Boolean(token) &&
+        !tokenRecoveryStopped;
+
+      return {
+        ...data,
+        status: confirmedSuccess
+          ? 'completed'
+          : status || 'processing',
+        success: confirmedSuccess,
+        electricity_token: token,
+        token_recovery_stopped: tokenRecoveryStopped,
+      };
+    },
+    [
+      session?.token,
+      authenticatedPost,
+    ]
+  );
+
   // ====================================================
   // AUTOMATIC RECONCILIATION OF PENDING ELECTRICITY
   // ====================================================
