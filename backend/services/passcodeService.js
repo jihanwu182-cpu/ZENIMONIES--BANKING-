@@ -24,6 +24,7 @@ const BCRYPT_ROUNDS = 12;
 // - Passcodes are hashed with bcrypt.
 // - Failed attempts are tracked server-side.
 // - Temporary lockout is enforced server-side.
+// - PostgreSQL is the authority for lock expiry.
 // - Audit events never contain the actual passcode.
 // ============================================================
 
@@ -109,11 +110,10 @@ const getPasscodeRecord = async (userId) => {
 // RESET EXPIRED LOCK
 // ============================================================
 //
-// PostgreSQL's clock is used to avoid differences between
-// the Render server clock and the database clock.
+// PostgreSQL's clock is used consistently.
 //
-// This function must be called inside a transaction after
-// the passcode record has been selected FOR UPDATE.
+// Call inside a transaction after selecting the passcode
+// record FOR UPDATE.
 // ============================================================
 
 const resetExpiredLock = async (client, record) => {
@@ -148,6 +148,14 @@ const resetExpiredLock = async (client, record) => {
 // ============================================================
 // CHECK LOCK STATUS
 // ============================================================
+//
+// This function is called only after resetExpiredLock().
+//
+// If locked_until remains populated, PostgreSQL has not yet
+// reached the expiry time.
+//
+// No JavaScript Date.now() comparison is used.
+// ============================================================
 
 const getLockStatus = (record) => {
   if (!record?.locked_until) {
@@ -157,25 +165,9 @@ const getLockStatus = (record) => {
     };
   }
 
-  const lockedUntil = new Date(record.locked_until);
-
-  if (Number.isNaN(lockedUntil.getTime())) {
-    return {
-      locked: false,
-      lockedUntil: null,
-    };
-  }
-
-  if (Date.now() >= lockedUntil.getTime()) {
-    return {
-      locked: false,
-      lockedUntil: null,
-    };
-  }
-
   return {
     locked: true,
-    lockedUntil,
+    lockedUntil: new Date(record.locked_until),
   };
 };
 
@@ -183,10 +175,9 @@ const getLockStatus = (record) => {
 // RECORD FAILED ATTEMPT
 // ============================================================
 //
-// Called inside a transaction after FOR UPDATE.
+// Must be called inside a transaction after FOR UPDATE.
 //
-// The lock expiry is calculated by PostgreSQL, not the
-// application server.
+// The increment and lock creation happen atomically.
 // ============================================================
 
 const recordFailedAttempt = async (client, record) => {
@@ -194,7 +185,8 @@ const recordFailedAttempt = async (client, record) => {
     `
       UPDATE account_passcodes
       SET
-        failed_attempts = COALESCE(failed_attempts, 0) + 1,
+        failed_attempts =
+          COALESCE(failed_attempts, 0) + 1,
 
         locked_until = CASE
           WHEN COALESCE(failed_attempts, 0) + 1 >= $1
@@ -217,6 +209,12 @@ const recordFailedAttempt = async (client, record) => {
       record.id,
     ]
   );
+
+  if (!result.rows.length) {
+    throw new Error(
+      'Unable to record failed Account Passcode attempt.'
+    );
+  }
 
   return result.rows[0];
 };
@@ -360,9 +358,11 @@ const changePasscode = async ({
   }
 
   const client = await pool.connect();
+  let transactionOpen = false;
 
   try {
     await client.query('BEGIN');
+    transactionOpen = true;
 
     const result = await client.query(
       `
@@ -421,12 +421,13 @@ const changePasscode = async ({
         record
       );
 
-      await client.query('COMMIT');
-
       const failedAttempts =
         Number(failure.failed_attempts);
 
       const lockedUntil = failure.locked_until;
+
+      await client.query('COMMIT');
+      transactionOpen = false;
 
       await writeAuditLog({
         userId,
@@ -451,10 +452,12 @@ const changePasscode = async ({
           : 'INCORRECT_PASSCODE';
 
       error.failedAttempts = failedAttempts;
+
       error.remainingAttempts = Math.max(
         MAX_FAILED_ATTEMPTS - failedAttempts,
         0
       );
+
       error.maxFailedAttempts =
         MAX_FAILED_ATTEMPTS;
 
@@ -487,6 +490,7 @@ const changePasscode = async ({
     );
 
     await client.query('COMMIT');
+    transactionOpen = false;
 
     await writeAuditLog({
       userId,
@@ -502,17 +506,21 @@ const changePasscode = async ({
       failedAttempts: 0,
       lockedUntil: null,
     };
+
   } catch (error) {
-    try {
-      await client.query('ROLLBACK');
-    } catch (rollbackError) {
-      console.error(
-        'Account Passcode rollback error:',
-        rollbackError.message
-      );
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error(
+          'Account Passcode rollback error:',
+          rollbackError.message
+        );
+      }
     }
 
     throw error;
+
   } finally {
     client.release();
   }
@@ -544,9 +552,11 @@ const verifyPasscode = async ({
   }
 
   const client = await pool.connect();
+  let transactionOpen = false;
 
   try {
     await client.query('BEGIN');
+    transactionOpen = true;
 
     const result = await client.query(
       `
@@ -574,7 +584,7 @@ const verifyPasscode = async ({
 
     const record = result.rows[0];
 
-    // Reset the old failed-attempt count if the lock expired.
+    // Reset expired locks using PostgreSQL's clock.
     await resetExpiredLock(client, record);
 
     const lockStatus = getLockStatus(record);
@@ -595,12 +605,7 @@ const verifyPasscode = async ({
       throw error;
     }
 
-    /*
-     * bcrypt comparison is performed against the stored hash.
-     * The plaintext Passcode is never written to the database
-     * or audit log.
-     */
-
+    // Compare the submitted passcode with the stored bcrypt hash.
     const matches = await bcrypt.compare(
       normalizedPasscode,
       record.passcode_hash
@@ -612,12 +617,13 @@ const verifyPasscode = async ({
         record
       );
 
-      await client.query('COMMIT');
-
       const failedAttempts =
         Number(failure.failed_attempts);
 
       const lockedUntil = failure.locked_until;
+
+      await client.query('COMMIT');
+      transactionOpen = false;
 
       await writeAuditLog({
         userId,
@@ -678,6 +684,7 @@ const verifyPasscode = async ({
     );
 
     await client.query('COMMIT');
+    transactionOpen = false;
 
     await writeAuditLog({
       userId,
@@ -697,17 +704,21 @@ const verifyPasscode = async ({
       fallbackRequired: false,
       lockedUntil: null,
     };
+
   } catch (error) {
-    try {
-      await client.query('ROLLBACK');
-    } catch (rollbackError) {
-      console.error(
-        'Account Passcode rollback error:',
-        rollbackError.message
-      );
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error(
+          'Account Passcode rollback error:',
+          rollbackError.message
+        );
+      }
     }
 
     throw error;
+
   } finally {
     client.release();
   }
@@ -722,7 +733,7 @@ const getPasscodeStatus = async (userId) => {
     throw new Error('User ID is required.');
   }
 
-  // First reset any expired lock using the database clock.
+  // Expired lock and attempt reset are decided by PostgreSQL.
   await pool.query(
     `
       UPDATE account_passcodes
