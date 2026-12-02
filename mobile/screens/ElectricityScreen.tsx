@@ -184,6 +184,7 @@ const ElectricityScreen: React.FC<ElectricityScreenProps> = ({
     useState<ElectricityPaymentResult | null>(null);
 
   const [status, setStatus] = useState<PaymentStatus>('idle');
+  const [verificationError, setVerificationError] = useState('');
   const [loading, setLoading] = useState(false);
   const [requeryLoading, setRequeryLoading] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -227,6 +228,7 @@ const displayToken = normalizeElectricityToken(
   const resetVerification = () => {
     setCustomer(null);
     setPaymentResult(null);
+    setVerificationError('');
     setShowConfirmation(false);
     setPinVisible(false);
     setTransactionPin('');
@@ -293,6 +295,7 @@ const displayToken = normalizeElectricityToken(
 
     setLoading(true);
     setStatus('validating');
+    setVerificationError('');
     setCustomer(null);
     setPaymentResult(null);
     setShowConfirmation(false);
@@ -318,14 +321,14 @@ const displayToken = normalizeElectricityToken(
         'Customer details have been successfully verified. Please review your details before payment.',
       );
     } catch (error: any) {
-      setStatus('failed');
-
-      Alert.alert(
-        'Verification failed',
+      const message =
         error?.response?.data?.message ||
-          error?.message ||
-          'Unable to verify this meter number. Please check the details and try again.',
-      );
+        error?.message ||
+        'Unable to verify this meter number. Please check the details and try again.';
+      setStatus('idle');
+      setVerificationError(message);
+
+      Alert.alert('Verification failed', message);
     } finally {
       setLoading(false);
     }
@@ -451,8 +454,9 @@ const updatedResult: ElectricityPaymentResult = {
         updatedResult.status || '',
       ).toLowerCase();
 
+      // Only an explicit completed status confirms payment.
+      // A generic success flag may only mean the requery request was handled.
       if (
-        updatedResult.success === true ||
         ['success', 'successful', 'completed'].includes(resultStatus)
       ) {
         setStatus('success');
@@ -460,7 +464,9 @@ const updatedResult: ElectricityPaymentResult = {
         if (!silent) {
           Alert.alert(
             'Payment Confirmed',
-            'The electricity provider has confirmed your payment.',
+            displayToken
+              ? 'The electricity provider has confirmed your payment and token.'
+              : 'The electricity payment is confirmed. The token is not available yet; we will continue the permitted recovery checks.',
           );
         }
         return;
@@ -611,6 +617,7 @@ const updatedResult: ElectricityPaymentResult = {
     setAmount('');
     setTransactionPin('');
     setCustomer(null);
+    setVerificationError('');
     tokenRecoveryAttemptsRef.current = 0;
     setPaymentResult(null);
     setShowConfirmation(false);
@@ -1266,13 +1273,13 @@ const updatedResult: ElectricityPaymentResult = {
                   </>
                 )}
 
-                {!customer && (
+                {!customer && verificationError !== '' && (
                   <View style={styles.failedNotice}>
                     <Text style={styles.failedNoticeTitle}>
                       Verification unsuccessful
                     </Text>
                     <Text style={styles.failedNoticeText}>
-                      Please check your meter number and selected provider.
+                      {verificationError}
                     </Text>
                   </View>
                 )}
