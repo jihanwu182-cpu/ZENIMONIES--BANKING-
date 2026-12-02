@@ -3522,14 +3522,26 @@ export default function App() {
           getBiometricAppLockEnabled(),
         ]);
         if (!mountedRef.current) return;
-        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
+        if (
+          checkId !== undefined &&
+          (
+            checkId !== backgroundCheckRef.current ||
+            (AppState.currentState !== 'background' && AppState.currentState !== 'inactive')
+          )
+        ) return;
         if (!token) { setLockState(false); return; }
         setBiometricEnabled(biometricPref);
         biometricEnabledRef.current = biometricPref;
         const hasPasscode = await loadLockMethods(token);
         await loadRegisteredIdentifier(token);
         setUsePassword(!biometricPref && (!hasPasscode || passcodeLockedRef.current));
-        if (checkId !== undefined && (checkId !== backgroundCheckRef.current || AppState.currentState !== 'background')) return;
+        if (
+          checkId !== undefined &&
+          (
+            checkId !== backgroundCheckRef.current ||
+            (AppState.currentState !== 'background' && AppState.currentState !== 'inactive')
+          )
+        ) return;
         setLockState(true);
         biometricAttemptedRef.current = false;
       } catch (error) {
@@ -3541,6 +3553,12 @@ export default function App() {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'background' || state === 'inactive') {
         const id = ++backgroundCheckRef.current;
+
+        // Display the lock immediately. Do not leave the authenticated
+        // screen visible while passcode status and identifier requests run.
+        biometricAttemptedRef.current = false;
+        setLockState(true);
+
         void checkAndLock(id);
         return;
       }
