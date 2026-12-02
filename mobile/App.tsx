@@ -3487,25 +3487,54 @@ export default function App() {
     mountedRef.current = true;
     if (Platform.OS === 'web') {
       let webCheckInProgress = false;
-      const handleVisibilityChange = async () => {
-        if (document.visibilityState === 'hidden' || webCheckInProgress) return;
+      let wasHidden = false;
+
+      const refreshBrowserUnlockOptions = async () => {
+        if (webCheckInProgress) return;
         webCheckInProgress = true;
         try {
           const token = await getAuthToken(AUTH_TOKEN_KEY);
-          if (!mountedRef.current || !token) return;
-          await Promise.all([loadLockMethods(token), loadRegisteredIdentifier(token)]);
+          if (!mountedRef.current) return;
+          if (!token) {
+            setLockState(false);
+            return;
+          }
+
+          // The lock is already visible. These requests only determine which
+          // recovery method should be offered; they must never delay the lock.
+          const hasPasscode = await loadLockMethods(token);
+          await loadRegisteredIdentifier(token);
+          if (!mountedRef.current) return;
           setBiometricEnabled(false);
-          setUsePassword(!passcodeConfigured || passcodeLockedRef.current);
-          setLockState(true);
+          setUsePassword(!hasPasscode || passcodeLockedRef.current);
         } catch (error) {
-          console.warn('Unable to restore browser app lock:', error);
+          console.warn('Unable to load browser app-lock options:', error);
+          if (mountedRef.current) setUsePassword(true);
         } finally {
           webCheckInProgress = false;
         }
       };
-      const handlePageHide = () => {
-        // The next visible return performs the lock. Do not lock during initial page load.
+
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === 'hidden') {
+          wasHidden = true;
+          // Lock synchronously as soon as Chrome hides the page. Do not wait
+          // for API or storage requests that may be suspended in the background.
+          setLockState(true);
+          return;
+        }
+
+        if (document.visibilityState === 'visible' && wasHidden) {
+          wasHidden = false;
+          void refreshBrowserUnlockOptions();
+        }
       };
+
+      const handlePageHide = () => {
+        wasHidden = true;
+        setLockState(true);
+      };
+
       document.addEventListener('visibilitychange', handleVisibilityChange);
       window.addEventListener('pagehide', handlePageHide);
       return () => {
@@ -3522,27 +3551,18 @@ export default function App() {
           getBiometricAppLockEnabled(),
         ]);
         if (!mountedRef.current) return;
-        if (
-          checkId !== undefined &&
-          (
-            checkId !== backgroundCheckRef.current ||
-            (AppState.currentState !== 'background' && AppState.currentState !== 'inactive')
-          )
-        ) return;
+        // A background transition must not be discarded just because iOS has
+        // already moved from `inactive` to `active` while these requests run.
+        // The lock itself is displayed synchronously by the AppState listener;
+        // this block only loads the available unlock methods.
+        if (checkId !== undefined && checkId !== backgroundCheckRef.current) return;
         if (!token) { setLockState(false); return; }
         setBiometricEnabled(biometricPref);
         biometricEnabledRef.current = biometricPref;
         const hasPasscode = await loadLockMethods(token);
         await loadRegisteredIdentifier(token);
+        if (checkId !== undefined && checkId !== backgroundCheckRef.current) return;
         setUsePassword(!biometricPref && (!hasPasscode || passcodeLockedRef.current));
-        if (
-          checkId !== undefined &&
-          (
-            checkId !== backgroundCheckRef.current ||
-            (AppState.currentState !== 'background' && AppState.currentState !== 'inactive')
-          )
-        ) return;
-        setLockState(true);
         biometricAttemptedRef.current = false;
       } catch (error) {
         console.warn('Unable to initialize ZENIMONIES app lock:', error);
@@ -3551,15 +3571,12 @@ export default function App() {
 
     void checkAndLock();
     const subscription = AppState.addEventListener('change', (state) => {
-      console.log('[ZENIMONIES APP LOCK] AppState:', state);
       if (state === 'background' || state === 'inactive') {
         const id = ++backgroundCheckRef.current;
-
-        // Display the lock immediately. Do not leave the authenticated
-        // screen visible while passcode status and identifier requests run.
-        biometricAttemptedRef.current = false;
+        // Lock immediately. Do not wait for SecureStore or API requests: on
+        // iOS the app may become active again before those promises resolve.
         setLockState(true);
-
+        biometricAttemptedRef.current = false;
         void checkAndLock(id);
         return;
       }
@@ -3579,10 +3596,6 @@ export default function App() {
   }, [loadLockMethods, loadRegisteredIdentifier, setLockState, tryBiometric]);
 
   const handleSessionCleared = useCallback(() => setLockState(false), [setLockState]);
-
-  if (Platform.OS === 'web') {
-    return <AppContent onSessionCleared={handleSessionCleared} replacementAuthSession={replacementAuthSession} onUserIdentifierChange={onUserIdentifierChange} />;
-  }
 
   const maskedIdentifier = identifier
     ? identifier.includes('@')
