@@ -960,11 +960,15 @@ const updatedResult: ElectricityPaymentResult = {
       </View>
 
       <Text style={styles.resultTitle}>
-        Payment Successful
+        {meterType === 'prepaid' && !displayToken
+          ? 'Payment Confirmed — Token Pending'
+          : 'Payment Successful'}
       </Text>
 
       <Text style={styles.resultDescription}>
-        Your electricity payment has been completed successfully.
+        {meterType === 'prepaid' && !displayToken
+          ? 'Your payment has been confirmed, but the electricity token has not yet been received from the provider. We are checking the original transaction.'
+          : 'Your electricity payment has been completed successfully.'}
       </Text>
 
       <View style={styles.resultDetails}>
@@ -1023,7 +1027,7 @@ const updatedResult: ElectricityPaymentResult = {
             </>
           ) : (
             <Text style={styles.tokenHint}>
-              Your payment was confirmed, but the provider did not return an electricity token. Please check your transaction history or contact support before making another payment.
+              Your payment is confirmed, but the electricity token is still pending. We will continue checking the original transaction. Do not pay again for this meter until the token is recovered or support resolves the transaction.
             </Text>
           )}
         </View>
