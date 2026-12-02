@@ -3353,8 +3353,38 @@ export default function App() {
         disableDeviceFallback: true,
       });
       if (result.success) {
-        setLockState(false);
-        return true;
+        // Device biometrics prove the person is present, but they do
+        // not renew the server-side five-minute authentication session.
+        // Validate the existing session before dismissing the lock.
+        const token = await getAuthToken(AUTH_TOKEN_KEY);
+        if (!token) {
+          setUnlockError('Your saved session is unavailable. Use your Account Unlock Passcode or password.');
+          setUsePassword(!passcodeConfigured);
+          return false;
+        }
+
+        const sessionCheck = await fetch(`${AUTH_URL}/me`, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (sessionCheck.ok) {
+          setLockState(false);
+          return true;
+        }
+
+        const sessionData = await sessionCheck.json().catch(() => ({}));
+        if (sessionData?.code === 'SESSION_EXPIRED') {
+          setUnlockError('Your secure session expired. Enter your Account Unlock Passcode or use your password to continue.');
+          setUsePassword(!passcodeConfigured && !passcodeLockedRef.current);
+          return false;
+        }
+
+        setUnlockError(sessionData?.message || 'We could not validate your secure session. Use your Account Unlock Passcode or password.');
+        return false;
       }
       setUnlockError(result.error === 'user_cancel'
         ? 'Biometric authentication was cancelled. Enter your passcode or choose password instead.'
