@@ -1076,40 +1076,27 @@ const updatedResult: ElectricityPaymentResult = {
       ) : null}
 
       {onRequery && paymentResult?.reference ? (
-        <TouchableOpacity
-          style={[
-            styles.newPaymentButton,
-            styles.requeryButton,
-            requeryLoading && styles.disabledButton,
-          ]}
-          onPress={() => handleRequery()}
-          disabled={requeryLoading}
-          activeOpacity={0.8}
-        >
-          {requeryLoading ? (
-            <ActivityIndicator color={WHITE} />
-          ) : (
-            <Text style={styles.newPaymentButtonText}>
-              Check Payment Status
-            </Text>
-          )}
-        </TouchableOpacity>
+        <View style={styles.automaticStatusContainer}>
+          <ActivityIndicator size="small" color={GREEN} />
+          <Text style={styles.automaticStatusText}>
+            {requeryLoading
+              ? 'Checking your payment status...'
+              : 'We are checking your payment status automatically. You do not need to tap anything.'}
+          </Text>
+        </View>
       ) : (
         <Text style={styles.noRequeryText}>
-          Payment status checking is currently unavailable. Please check your transaction history.
+          Automatic payment status checking is unavailable at the moment. Your transaction reference has been saved. Please contact support before making another payment.
         </Text>
       )}
 
       <TouchableOpacity
         style={styles.cancelConfirmationButton}
-        onPress={() => {
-          Alert.alert(
-            'Payment Still Pending',
-            'This transaction has not been confirmed. Please do not start another electricity payment until its status is resolved.',
-          );
-        }}
-        disabled={requeryLoading}
+        onPress={() => onBack?.()}
+        disabled={!onBack}
         activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel="Close and return to dashboard"
       >
         <Text style={styles.cancelConfirmationText}>
           Close
@@ -2198,6 +2185,22 @@ const styles = StyleSheet.create({
   requeryButton: {
     marginTop: 4,
     marginBottom: 4,
+  },
+  automaticStatusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 18,
+    paddingHorizontal: 12,
+    gap: 10,
+  },
+  automaticStatusText: {
+    flex: 1,
+    color: MUTED,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    fontWeight: '600',
   },
   noRequeryText: {
     fontSize: 12,
