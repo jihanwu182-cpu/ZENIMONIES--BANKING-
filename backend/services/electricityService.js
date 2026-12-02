@@ -1,4 +1,5 @@
 
+
 const crypto = require('crypto');
 
 // ============================================================
@@ -17,70 +18,24 @@ const REQUEST_TIMEOUT_MS = 30000;
 
 const MIN_ELECTRICITY_AMOUNT = 100;
 const MAX_ELECTRICITY_AMOUNT = 1000000;
+
 // ============================================================
 // ELECTRICITY SERVICE IDS
 // ============================================================
 
 const ELECTRICITY_PROVIDERS = {
-  EKEDC: {
-    name: 'Eko Electricity',
-    serviceID: 'eko-electric',
-  },
-
-  IKEDC: {
-    name: 'Ikeja Electricity',
-    serviceID: 'ikeja-electric',
-  },
-
-  AEDC: {
-    name: 'Abuja Electricity',
-    serviceID: 'abuja-electric',
-  },
-
-  EEDC: {
-    name: 'Enugu Electricity',
-    serviceID: 'enugu-electric',
-  },
-
-  IBEDC: {
-    name: 'Ibadan Electricity',
-    serviceID: 'ibadan-electric',
-  },
-
-  JED: {
-    name: 'Jos Electricity',
-    serviceID: 'jos-electric',
-  },
-
-  KAEDCO: {
-    name: 'Kaduna Electricity',
-    serviceID: 'kaduna-electric',
-  },
-
-  KEDCO: {
-    name: 'Kano Electricity',
-    serviceID: 'kano-electric',
-  },
-
-  BEDC: {
-    name: 'Benin Electricity',
-    serviceID: 'benin-electric',
-  },
-
-  PHED: {
-    name: 'Port Harcourt Electricity',
-    serviceID: 'portharcourt-electric',
-  },
-
-  APLE: {
-    name: 'Aba Electricity',
-    serviceID: 'aba-electric',
-  },
-
-  YEDC: {
-    name: 'Yola Electricity',
-    serviceID: 'yola-electric',
-  },
+  EKEDC: { name: 'Eko Electricity', serviceID: 'eko-electric' },
+  IKEDC: { name: 'Ikeja Electricity', serviceID: 'ikeja-electric' },
+  AEDC: { name: 'Abuja Electricity', serviceID: 'abuja-electric' },
+  EEDC: { name: 'Enugu Electricity', serviceID: 'enugu-electric' },
+  IBEDC: { name: 'Ibadan Electricity', serviceID: 'ibadan-electric' },
+  JED: { name: 'Jos Electricity', serviceID: 'jos-electric' },
+  KAEDCO: { name: 'Kaduna Electricity', serviceID: 'kaduna-electric' },
+  KEDCO: { name: 'Kano Electricity', serviceID: 'kano-electric' },
+  BEDC: { name: 'Benin Electricity', serviceID: 'benin-electric' },
+  PHED: { name: 'Port Harcourt Electricity', serviceID: 'portharcourt-electric' },
+  APLE: { name: 'Aba Electricity', serviceID: 'aba-electric' },
+  YEDC: { name: 'Yola Electricity', serviceID: 'yola-electric' },
 };
 
 // ============================================================
@@ -90,17 +45,9 @@ const ELECTRICITY_PROVIDERS = {
 function validateVTPassConfig() {
   const missing = [];
 
-  if (!VTPASS_API_KEY) {
-    missing.push('VTPASS_API_KEY');
-  }
-
-  if (!VTPASS_SECRET_KEY) {
-    missing.push('VTPASS_SECRET_KEY');
-  }
-
-  if (!VTPASS_PUBLIC_KEY) {
-    missing.push('VTPASS_PUBLIC_KEY');
-  }
+  if (!VTPASS_API_KEY) missing.push('VTPASS_API_KEY');
+  if (!VTPASS_SECRET_KEY) missing.push('VTPASS_SECRET_KEY');
+  if (!VTPASS_PUBLIC_KEY) missing.push('VTPASS_PUBLIC_KEY');
 
   if (missing.length > 0) {
     throw new Error(
@@ -127,23 +74,13 @@ function generateElectricityRequestId() {
   })
     .formatToParts(now)
     .reduce((result, part) => {
-      if (part.type !== 'literal') {
-        result[part.type] = part.value;
-      }
-
+      if (part.type !== 'literal') result[part.type] = part.value;
       return result;
     }, {});
 
-  const datePart =
-    `${timestamp.year}${timestamp.month}${timestamp.day}`;
-
-  const timePart =
-    `${timestamp.hour}${timestamp.minute}`;
-
-  const randomPart = crypto
-    .randomBytes(8)
-    .toString('hex')
-    .toUpperCase();
+  const datePart = `${timestamp.year}${timestamp.month}${timestamp.day}`;
+  const timePart = `${timestamp.hour}${timestamp.minute}`;
+  const randomPart = crypto.randomBytes(8).toString('hex').toUpperCase();
 
   return `${datePart}${timePart}${randomPart}`;
 }
@@ -157,23 +94,17 @@ function normalizeProvider(provider) {
     throw new Error('Electricity provider is required.');
   }
 
-  const normalized = String(provider)
-    .trim()
-    .toUpperCase();
+  const normalized = String(provider).trim().toUpperCase();
 
   if (!ELECTRICITY_PROVIDERS[normalized]) {
-    throw new Error(
-      `Unsupported electricity provider: ${provider}`
-    );
+    throw new Error(`Unsupported electricity provider: ${provider}`);
   }
 
   return normalized;
 }
 
 function getElectricityServiceId(provider) {
-  const normalized = normalizeProvider(provider);
-
-  return ELECTRICITY_PROVIDERS[normalized].serviceID;
+  return ELECTRICITY_PROVIDERS[normalizeProvider(provider)].serviceID;
 }
 
 // ============================================================
@@ -181,17 +112,105 @@ function getElectricityServiceId(provider) {
 // ============================================================
 
 function normalizeMeterType(meterType) {
-  const normalized = String(meterType || '')
-    .trim()
-    .toLowerCase();
+  const normalized = String(meterType || '').trim().toLowerCase();
 
   if (!['prepaid', 'postpaid'].includes(normalized)) {
-    throw new Error(
-      'Meter type must be prepaid or postpaid.'
-    );
+    throw new Error('Meter type must be prepaid or postpaid.');
   }
 
   return normalized;
+}
+
+// ============================================================
+// RESPONSE EXTRACTION
+// ============================================================
+
+function firstNonEmptyValue(candidates) {
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === null) continue;
+
+    const value = String(candidate).trim();
+
+    if (value !== '') return value;
+  }
+
+  return null;
+}
+
+function extractElectricityToken(response) {
+  const content = response?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
+
+  return firstNonEmptyValue([
+    response?.token,
+    response?.Token,
+    response?.purchased_code,
+    response?.PurchasedCode,
+    response?.token_number,
+    response?.tokenNumber,
+    content?.token,
+    content?.Token,
+    content?.purchased_code,
+    content?.PurchasedCode,
+    transactions?.token,
+    transactions?.Token,
+    transactions?.purchased_code,
+    transactions?.PurchasedCode,
+    extras?.token,
+    extras?.Token,
+    extras?.purchased_code,
+    extras?.PurchasedCode,
+  ]);
+}
+
+function extractElectricityUnits(response) {
+  const content = response?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
+
+  return firstNonEmptyValue([
+    response?.units,
+    response?.Units,
+    content?.units,
+    content?.Units,
+    transactions?.units,
+    transactions?.Units,
+    extras?.units,
+    extras?.Units,
+  ]);
+}
+
+function getResponseDiagnostics(response) {
+  const content = response?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
+
+  return {
+    responseKeys: Object.keys(response || {}),
+    contentKeys: Object.keys(content || {}),
+    transactionKeys: Object.keys(transactions || {}),
+    extrasKeys: Object.keys(extras || {}),
+    code: response?.code || null,
+    responseDescription: response?.response_description || null,
+    tokenFields: {
+      responseToken: Boolean(firstNonEmptyValue([response?.token])),
+      responseTokenCapitalized: Boolean(firstNonEmptyValue([response?.Token])),
+      responsePurchasedCode: Boolean(firstNonEmptyValue([response?.purchased_code])),
+      contentToken: Boolean(firstNonEmptyValue([content?.token, content?.Token])),
+      transactionToken: Boolean(firstNonEmptyValue([transactions?.token, transactions?.Token])),
+      transactionPurchasedCode: Boolean(firstNonEmptyValue([
+        transactions?.purchased_code,
+        transactions?.PurchasedCode,
+      ])),
+      extrasToken: Boolean(firstNonEmptyValue([extras?.token, extras?.Token])),
+      extrasPurchasedCode: Boolean(firstNonEmptyValue([
+        extras?.purchased_code,
+        extras?.PurchasedCode,
+      ])),
+    },
+    unitsPresent: Boolean(extractElectricityUnits(response)),
+  };
 }
 
 // ============================================================
@@ -202,10 +221,7 @@ async function vtpassRequest(endpoint, payload, method = 'POST') {
   validateVTPassConfig();
 
   const controller = new AbortController();
-
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const headers = {
@@ -220,31 +236,20 @@ async function vtpassRequest(endpoint, payload, method = 'POST') {
       delete headers['secret-key'];
     }
 
-    const response = await fetch(
-      `${VTPASS_BASE_URL}/api/${endpoint}`,
-      {
-        method,
-        headers,
-        ...(method === 'POST'
-          ? { body: JSON.stringify(payload) }
-          : {}),
-        signal: controller.signal,
-      }
-    );
+    const response = await fetch(`${VTPASS_BASE_URL}/api/${endpoint}`, {
+      method,
+      headers,
+      ...(method === 'POST' ? { body: JSON.stringify(payload) } : {}),
+      signal: controller.signal,
+    });
 
     const responseText = await response.text();
-
     let data;
 
     try {
-      data = responseText
-        ? JSON.parse(responseText)
-        : {};
+      data = responseText ? JSON.parse(responseText) : {};
     } catch {
-      const error = new Error(
-        'VTPass returned an invalid JSON response.'
-      );
-
+      const error = new Error('VTPass returned an invalid JSON response.');
       error.httpStatus = response.status;
       throw error;
     }
@@ -258,7 +263,6 @@ async function vtpassRequest(endpoint, payload, method = 'POST') {
 
       error.httpStatus = response.status;
       error.providerResponse = data;
-
       throw error;
     }
 
@@ -268,9 +272,7 @@ async function vtpassRequest(endpoint, payload, method = 'POST') {
       const timeoutError = new Error(
         'VTPass request timed out. Transaction status must be checked.'
       );
-
       timeoutError.code = 'VTPASS_TIMEOUT';
-
       throw timeoutError;
     }
 
@@ -292,54 +294,47 @@ async function verifyElectricityMeter({
   const normalizedProvider = normalizeProvider(provider);
   const serviceID = getElectricityServiceId(normalizedProvider);
   const normalizedMeterType = normalizeMeterType(meterType);
-
   const billersCode = String(meterNumber || '').trim();
 
   if (!/^[a-zA-Z0-9-]{5,50}$/.test(billersCode)) {
     throw new Error('Invalid electricity meter number.');
   }
 
-  const response = await vtpassRequest(
-    'merchant-verify',
-    {
-      billersCode,
-      serviceID,
-      type: normalizedMeterType,
-    }
-  );
+  const response = await vtpassRequest('merchant-verify', {
+    billersCode,
+    serviceID,
+    type: normalizedMeterType,
+  });
+
+  const code = String(response.code || '').trim();
+  const customerName =
+    response.content?.Customer_Name ||
+    response.content?.customer_name ||
+    response.content?.name ||
+    null;
 
   return {
     provider: normalizedProvider,
     serviceID,
     meterNumber: billersCode,
     meterType: normalizedMeterType,
-    code: String(response.code || ''),
-  verified:
-  ['000', '020'].includes(String(response.code || '').trim()) &&
-  Boolean(
-    response.content?.Customer_Name ||
-    response.content?.customer_name ||
-    response.content?.name
-  ) &&
-  response.content?.WrongBillersCode !== true,
-    customerName:
-      response.content?.Customer_Name ||
-      response.content?.customer_name ||
-      response.content?.name ||
-      null,
+    code,
+    verified:
+      ['000', '020'].includes(code) &&
+      Boolean(customerName) &&
+      response.content?.WrongBillersCode !== true,
+    customerName,
     customerAddress:
       response.content?.Address ||
       response.content?.address ||
       null,
     customerAccountType:
-      response.content?.Customer_Account_Type ||
-      null,
+      response.content?.Customer_Account_Type || null,
     minimumPurchaseAmount:
       response.content?.Min_Purchase_Amount ??
       response.content?.Minimum_Amount ??
       null,
-    canVend:
-      response.content?.Can_Vend ?? null,
+    canVend: response.content?.Can_Vend ?? null,
     commissionDetails:
       response.content?.commission_details || null,
     rawResponse: response,
@@ -371,23 +366,21 @@ async function purchaseElectricity({
   }
 
   if (
-  !Number.isFinite(purchaseAmount) ||
-  purchaseAmount < MIN_ELECTRICITY_AMOUNT ||
-  purchaseAmount > MAX_ELECTRICITY_AMOUNT
-) {
-  throw new Error(
-    `Electricity purchases must be between ₦${MIN_ELECTRICITY_AMOUNT.toLocaleString('en-NG')} and ₦${MAX_ELECTRICITY_AMOUNT.toLocaleString('en-NG')}.`
-  );
-}
+    !Number.isFinite(purchaseAmount) ||
+    purchaseAmount < MIN_ELECTRICITY_AMOUNT ||
+    purchaseAmount > MAX_ELECTRICITY_AMOUNT
+  ) {
+    throw new Error(
+      `Electricity purchases must be between ₦${MIN_ELECTRICITY_AMOUNT.toLocaleString('en-NG')} and ₦${MAX_ELECTRICITY_AMOUNT.toLocaleString('en-NG')}.`
+    );
+  }
 
   if (!/^0\d{10}$/.test(normalizedPhone)) {
     throw new Error('Invalid Nigerian phone number.');
   }
 
   if (!requestId || String(requestId).trim().length < 10) {
-    throw new Error(
-      'A valid, pre-generated VTPass request ID is required.'
-    );
+    throw new Error('A valid, pre-generated VTPass request ID is required.');
   }
 
   const response = await vtpassRequest('pay', {
@@ -399,38 +392,20 @@ async function purchaseElectricity({
     phone: normalizedPhone,
   });
 
+  const transactions = response?.content?.transactions || {};
+
   return {
     provider: 'VTPASS',
     providerRequestId: String(requestId),
-    providerTransactionId:
-      response.content?.transactions?.transactionId ||
-      null,
+    providerTransactionId: transactions.transactionId || null,
     code: String(response.code || ''),
-    status:
-      response.content?.transactions?.status ||
-      null,
-    responseDescription:
-      response.response_description ||
-      null,
-token:
-  response.token ||
-  response.purchased_code ||
-  response.content?.transactions?.token ||
-  response.content?.transactions?.purchased_code ||
-  null,
-    units:
-      response.units ||
-      response.content?.transactions?.units ||
-      null,
-    customerName:
-      response.customerName ||
-      null,
-    customerAddress:
-      response.customerAddress ||
-      null,
-    commissionDetails:
-      response.content?.transactions?.commission_details ||
-      null,
+    status: transactions.status || null,
+    responseDescription: response.response_description || null,
+    token: extractElectricityToken(response),
+    units: extractElectricityUnits(response),
+    customerName: response.customerName || null,
+    customerAddress: response.customerAddress || null,
+    commissionDetails: transactions.commission_details || null,
     rawResponse: response,
   };
 }
@@ -444,59 +419,32 @@ async function requeryElectricityTransaction(requestId) {
     throw new Error('VTPass request ID is required.');
   }
 
+  const normalizedRequestId = String(requestId).trim();
+
   const response = await vtpassRequest('requery', {
-    request_id: String(requestId).trim(),
+    request_id: normalizedRequestId,
   });
 
-  
   const transactions = response?.content?.transactions || {};
 
   console.log(
     '[VTPASS ELECTRICITY REQUERY STRUCTURE]',
     JSON.stringify({
-      requestId: String(requestId),
-      responseKeys: Object.keys(response || {}),
-      contentKeys: Object.keys(response?.content || {}),
-      transactionKeys: Object.keys(transactions),
-      code: response?.code || null,
-      responseDescription:
-        response?.response_description || null,
+      requestId: normalizedRequestId,
+      ...getResponseDiagnostics(response),
       errors: response?.content?.errors || null,
-      tokenFields: {
-        responseToken: Boolean(response?.token),
-        responsePurchasedCode: Boolean(response?.purchased_code),
-        transactionToken: Boolean(transactions?.token),
-        transactionPurchasedCode: Boolean(
-          transactions?.purchased_code
-        ),
-      },
     })
   );
 
-
   return {
     provider: 'VTPASS',
-    providerRequestId: String(requestId),
-    providerTransactionId:
-      response.content?.transactions?.transactionId ||
-      null,
+    providerRequestId: normalizedRequestId,
+    providerTransactionId: transactions.transactionId || null,
     code: String(response.code || ''),
-    status:
-      response.content?.transactions?.status ||
-      null,
-    responseDescription:
-      response.response_description ||
-      null,
-token:
-  response.token ||
-  response.purchased_code ||
-  response.content?.transactions?.token ||
-  response.content?.transactions?.purchased_code ||
-  null,
-    units:
-      response.units ||
-      response.content?.transactions?.units ||
-      null,
+    status: transactions.status || null,
+    responseDescription: response.response_description || null,
+    token: extractElectricityToken(response),
+    units: extractElectricityUnits(response),
     rawResponse: response,
   };
 }
@@ -507,14 +455,12 @@ token:
 
 module.exports = {
   ELECTRICITY_PROVIDERS,
-
   normalizeProvider,
   normalizeMeterType,
-
   getElectricityServiceId,
-
   generateElectricityRequestId,
-
+  extractElectricityToken,
+  extractElectricityUnits,
   verifyElectricityMeter,
   purchaseElectricity,
   requeryElectricityTransaction,
