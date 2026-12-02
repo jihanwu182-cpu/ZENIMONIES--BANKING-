@@ -3551,6 +3551,7 @@ export default function App() {
 
     void checkAndLock();
     const subscription = AppState.addEventListener('change', (state) => {
+      console.log('[ZENIMONIES APP LOCK] AppState:', state);
       if (state === 'background' || state === 'inactive') {
         const id = ++backgroundCheckRef.current;
 
