@@ -192,6 +192,7 @@ const ElectricityScreen: React.FC<ElectricityScreenProps> = ({
 
   const pinInputRef =
     useRef<React.ElementRef<typeof TextInput>>(null);
+  const verificationAttemptRef = useRef('');
 
  const requeryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
  const requeryInFlightRef = useRef(false); 
@@ -236,12 +237,14 @@ const displayToken = normalizeElectricityToken(
   };
 
   const handleProviderSelect = (value: string) => {
+    verificationAttemptRef.current = '';
     setProvider(value);
     setShowProviders(false);
     resetVerification();
   };
 
   const handleMeterNumberChange = (value: string) => {
+    verificationAttemptRef.current = '';
     setMeterNumber(value.replace(/\D/g, '').slice(0, 20));
     resetVerification();
   };
@@ -249,6 +252,7 @@ const displayToken = normalizeElectricityToken(
   const handleMeterTypeChange = (
     value: 'prepaid' | 'postpaid',
   ) => {
+    verificationAttemptRef.current = '';
     setMeterType(value);
     resetVerification();
   };
@@ -271,16 +275,6 @@ const displayToken = normalizeElectricityToken(
       Alert.alert(
         'Invalid meter number',
         'Please enter a valid meter number.',
-      );
-      return;
-    }
-
-    if (!isAmountValid) {
-      Alert.alert(
-        'Invalid amount',
-        `Enter an amount between ${formatCurrency(
-          MIN_AMOUNT,
-        )} and ${formatCurrency(MAX_AMOUNT)}.`,
       );
       return;
     }
@@ -316,23 +310,44 @@ const displayToken = normalizeElectricityToken(
       setCustomer(result);
       setStatus('verified');
 
-      Alert.alert(
-        'Meter verified',
-        'Customer details have been successfully verified. Please review your details before payment.',
-      );
     } catch (error: any) {
       const message =
         error?.response?.data?.message ||
         error?.message ||
         'Unable to verify this meter number. Please check the details and try again.';
       setStatus('idle');
-      setVerificationError(message);
-
-      Alert.alert('Verification failed', message);
+      setVerificationError('');
     } finally {
       setLoading(false);
     }
   };
+
+  // Automatically verify once the provider, meter type, and meter number are ready.
+  // A short debounce prevents a request for every digit typed.
+  useEffect(() => {
+    if (
+      !provider ||
+      !isMeterValid ||
+      customer ||
+      loading ||
+      showConfirmation ||
+      status === 'success' ||
+      status === 'pending' ||
+      status === 'failed'
+    ) {
+      return;
+    }
+
+    const attemptKey = `${provider}|${meterType}|${meterNumber.trim()}`;
+    if (verificationAttemptRef.current === attemptKey) return;
+
+    const timer = setTimeout(() => {
+      verificationAttemptRef.current = attemptKey;
+      void handleContinue();
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [provider, meterNumber, meterType, customer, loading, showConfirmation, status]);
 
   const openPinScreen = () => {
     if (!customer || !isAmountValid) return;
@@ -1213,36 +1228,16 @@ const updatedResult: ElectricityPaymentResult = {
                   />
                 </View>
 
-                {renderAmount()}
-
-                {!customer && (
-                  <TouchableOpacity
-                    style={[
-                      styles.continueButton,
-                      (!provider ||
-                        !isMeterValid ||
-                        !isAmountValid ||
-                        loading) &&
-                        styles.disabledButton,
-                    ]}
-                    onPress={handleContinue}
-                    disabled={
-                      !provider ||
-                      !isMeterValid ||
-                      !isAmountValid ||
-                      loading
-                    }
-                    activeOpacity={0.8}
-                  >
-                    {loading ? (
-                      <ActivityIndicator color={WHITE} />
-                    ) : (
-                      <Text style={styles.continueButtonText}>
-                        Verify Meter
-                      </Text>
-                    )}
-                  </TouchableOpacity>
+                {loading && !customer && (
+                  <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12}}>
+                    <ActivityIndicator color={GREEN} size="small" />
+                    <Text style={{marginLeft: 9, color: MUTED, fontSize: 13, fontWeight: '600'}}>
+                      Verifying meter details...
+                    </Text>
+                  </View>
                 )}
+
+                {renderAmount()}
 
                 {customer && (
                   <>
@@ -1264,16 +1259,6 @@ const updatedResult: ElectricityPaymentResult = {
                   </>
                 )}
 
-                {!customer && verificationError !== '' && (
-                  <View style={styles.failedNotice}>
-                    <Text style={styles.failedNoticeTitle}>
-                      Verification unsuccessful
-                    </Text>
-                    <Text style={styles.failedNoticeText}>
-                      {verificationError}
-                    </Text>
-                  </View>
-                )}
               </>
             )}
 
