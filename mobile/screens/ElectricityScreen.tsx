@@ -51,6 +51,8 @@ interface ElectricityPaymentResult {
 }
 
 interface ElectricityScreenProps {
+  onBack?: () => void;
+
   onValidate?: (
     provider: string,
     meterNumber: string,
@@ -162,6 +164,7 @@ const isSuccessfulResponse = (result: ElectricityPaymentResult) => {
 };
 
 const ElectricityScreen: React.FC<ElectricityScreenProps> = ({
+  onBack,
   onValidate,
   onPay,
   onRequery,
@@ -1162,6 +1165,17 @@ const updatedResult: ElectricityPaymentResult = {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.header}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={onBack}
+              disabled={!onBack || loading}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Back to dashboard"
+            >
+              <Text style={styles.backButtonText}>‹</Text>
+            </TouchableOpacity>
+
             <View style={styles.headerIcon}>
               <Text style={styles.headerIconText}>⚡</Text>
             </View>
@@ -1428,6 +1442,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 28,
+  },
+  backButton: {
+    width: 36,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  backButtonText: {
+    fontSize: 36,
+    lineHeight: 40,
+    fontWeight: '500',
+    color: DARK_GREEN,
   },
   headerIcon: {
     width: 48,
