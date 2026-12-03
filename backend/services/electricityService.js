@@ -379,7 +379,24 @@ async function verifyElectricityMeter({
     ['000', '020'].includes(code) &&
     Boolean(customerName) &&
     !hasProviderError;
-
+console.log(
+  '[JED METER FIELD DIAGNOSTICS]',
+  JSON.stringify({
+    provider: normalizedProvider,
+    contentFieldTypes: {
+      Customer_Name: typeof content.Customer_Name,
+      Address: typeof content.Address,
+      Min_Purchase_Amount: typeof content.Min_Purchase_Amount,
+      error: typeof content.error,
+    },
+    customerNameLength:
+      String(content.Customer_Name ?? '').trim().length,
+    addressLength:
+      String(content.Address ?? '').trim().length,
+    errorReturned: Boolean(content.error),
+    errorType: typeof content.error,
+  })
+);
   console.log(
     '[VTPASS ELECTRICITY METER VERIFY RESULT]',
     JSON.stringify({
