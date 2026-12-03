@@ -1,9 +1,7 @@
-
 const crypto = require('crypto');
 
 // ============================================================
 // VTPASS ELECTRICITY SERVICE
-// ZENIMONIES BANKING
 // ============================================================
 
 const VTPASS_BASE_URL = (
@@ -20,7 +18,7 @@ const MIN_ELECTRICITY_AMOUNT = 100;
 const MAX_ELECTRICITY_AMOUNT = 1000000;
 
 // ============================================================
-// ELECTRICITY PROVIDERS
+// ELECTRICITY SERVICE IDS
 // ============================================================
 
 const ELECTRICITY_PROVIDERS = {
@@ -33,10 +31,7 @@ const ELECTRICITY_PROVIDERS = {
   KAEDCO: { name: 'Kaduna Electricity', serviceID: 'kaduna-electric' },
   KEDCO: { name: 'Kano Electricity', serviceID: 'kano-electric' },
   BEDC: { name: 'Benin Electricity', serviceID: 'benin-electric' },
-  PHED: {
-    name: 'Port Harcourt Electricity',
-    serviceID: 'portharcourt-electric',
-  },
+  PHED: { name: 'Port Harcourt Electricity', serviceID: 'portharcourt-electric' },
   APLE: { name: 'Aba Electricity', serviceID: 'aba-electric' },
   YEDC: { name: 'Yola Electricity', serviceID: 'yola-electric' },
 };
@@ -52,7 +47,7 @@ function validateVTPassConfig() {
   if (!VTPASS_SECRET_KEY) missing.push('VTPASS_SECRET_KEY');
   if (!VTPASS_PUBLIC_KEY) missing.push('VTPASS_PUBLIC_KEY');
 
-  if (missing.length) {
+  if (missing.length > 0) {
     throw new Error(
       `Missing VTPass configuration: ${missing.join(', ')}`
     );
@@ -77,21 +72,13 @@ function generateElectricityRequestId() {
   })
     .formatToParts(now)
     .reduce((result, part) => {
-      if (part.type !== 'literal') {
-        result[part.type] = part.value;
-      }
-
+      if (part.type !== 'literal') result[part.type] = part.value;
       return result;
     }, {});
 
-  const datePart =
-    `${timestamp.year}${timestamp.month}${timestamp.day}`;
-
-  const timePart =
-    `${timestamp.hour}${timestamp.minute}`;
-
-  const randomPart =
-    crypto.randomBytes(8).toString('hex').toUpperCase();
+  const datePart = `${timestamp.year}${timestamp.month}${timestamp.day}`;
+  const timePart = `${timestamp.hour}${timestamp.minute}`;
+  const randomPart = crypto.randomBytes(8).toString('hex').toUpperCase();
 
   return `${datePart}${timePart}${randomPart}`;
 }
@@ -108,18 +95,14 @@ function normalizeProvider(provider) {
   const normalized = String(provider).trim().toUpperCase();
 
   if (!ELECTRICITY_PROVIDERS[normalized]) {
-    throw new Error(
-      `Unsupported electricity provider: ${provider}`
-    );
+    throw new Error(`Unsupported electricity provider: ${provider}`);
   }
 
   return normalized;
 }
 
 function getElectricityServiceId(provider) {
-  return ELECTRICITY_PROVIDERS[
-    normalizeProvider(provider)
-  ].serviceID;
+  return ELECTRICITY_PROVIDERS[normalizeProvider(provider)].serviceID;
 }
 
 // ============================================================
@@ -127,295 +110,108 @@ function getElectricityServiceId(provider) {
 // ============================================================
 
 function normalizeMeterType(meterType) {
-  const normalized = String(meterType || '')
-    .trim()
-    .toLowerCase();
+  const normalized = String(meterType || '').trim().toLowerCase();
 
   if (!['prepaid', 'postpaid'].includes(normalized)) {
-    throw new Error(
-      'Meter type must be prepaid or postpaid.'
-    );
+    throw new Error('Meter type must be prepaid or postpaid.');
   }
 
   return normalized;
 }
 
 // ============================================================
-// VALUE HELPERS
+// RESPONSE EXTRACTION
+//
+// Only actual vend-token fields are accepted. Fields such as
+// tokenAmount, resetToken, configureToken, and exchangeReference
+// are metadata and must not be displayed as the electricity token.
 // ============================================================
 
 function firstNonEmptyValue(candidates) {
   for (const candidate of candidates) {
-    if (
-      candidate === undefined ||
-      candidate === null ||
-      typeof candidate === 'object'
-    ) {
-      continue;
-    }
+    if (candidate === undefined || candidate === null) continue;
 
     const value = String(candidate).trim();
 
-    if (value !== '') {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-function normalizeKey(key) {
-  return String(key || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
-
-function isUsableToken(value) {
-  if (
-    value === undefined ||
-    value === null ||
-    typeof value === 'object'
-  ) {
-    return false;
-  }
-
-  const token = String(value).trim();
-
-  if (!token) return false;
-
-  const normalized = token.toLowerCase();
-
-  return ![
-    'null',
-    'undefined',
-    'false',
-    'true',
-    'n/a',
-    'na',
-    'none',
-  ].includes(normalized);
-}
-
-// ============================================================
-// TOKEN EXTRACTION FROM TEXT
-// ============================================================
-
-function extractTokenFromText(value) {
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  const text = value.trim();
-
-  if (!text) return null;
-
-  // Examples:
-  // Token : 26362054405982757802
-  // Electricity Token: 12345678901234567890
-  // Purchased Code = 12345678901234567890
-
-  const patterns = [
-    /(?:electricity\s+)?token\s*(?:number)?\s*[:=#-]\s*([A-Za-z0-9-]+)/i,
-    /purchased[\s_-]*code\s*[:=#-]\s*([A-Za-z0-9-]+)/i,
-    /vend(?:ing)?[\s_-]*token\s*[:=#-]\s*([A-Za-z0-9-]+)/i,
-  ];
-
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-
-    if (match && isUsableToken(match[1])) {
-      return match[1].trim();
-    }
-  }
-
-  return null;
-}
-
-// ============================================================
-// RECURSIVE TOKEN EXTRACTION
-// ============================================================
-
-const TOKEN_KEYS = new Set([
-  'token',
-  'purchasedcode',
-  'tokennumber',
-  'tokennumbervalue',
-  'electricitytoken',
-  'electricitytokennumber',
-  'vendtoken',
-  'vendcode',
-]);
-
-function findTokenInValue(value, depth = 0) {
-  if (depth > 8 || value === null || value === undefined) {
-    return null;
-  }
-
-  if (typeof value === 'string') {
-    return extractTokenFromText(value);
-  }
-
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findTokenInValue(item, depth + 1);
-
-      if (found) return found;
-    }
-
-    return null;
-  }
-
-  if (typeof value !== 'object') {
-    return null;
-  }
-
-  // First inspect explicitly named token fields.
-  for (const [key, candidate] of Object.entries(value)) {
-    if (!TOKEN_KEYS.has(normalizeKey(key))) {
-      continue;
-    }
-
-    if (isUsableToken(candidate)) {
-      return String(candidate).trim();
-    }
-
-    if (typeof candidate === 'string') {
-      const parsed = extractTokenFromText(candidate);
-
-      if (parsed) return parsed;
-    }
-  }
-
-  // Then inspect nested values, including extras.
-  for (const candidate of Object.values(value)) {
-    const found = findTokenInValue(
-      candidate,
-      depth + 1
-    );
-
-    if (found) return found;
+    if (value !== '') return value;
   }
 
   return null;
 }
 
 function extractElectricityToken(response) {
-  if (!response || typeof response !== 'object') {
-    return null;
-  }
+  const content = response?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
 
-  const token = findTokenInValue(response);
-
-  return isUsableToken(token) ? token : null;
-}
-
-// ============================================================
-// UNITS EXTRACTION
-// ============================================================
-
-const UNIT_KEYS = new Set([
-  'units',
-  'unit',
-  'electricityunits',
-  'unitsissued',
-  'unitspurchased',
-]);
-
-function findUnitsInValue(value, depth = 0) {
-  if (depth > 8 || value === null || value === undefined) {
-    return null;
-  }
-
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findUnitsInValue(item, depth + 1);
-
-      if (found) return found;
-    }
-
-    return null;
-  }
-
-  if (typeof value !== 'object') {
-    return null;
-  }
-
-  for (const [key, candidate] of Object.entries(value)) {
-    if (
-      UNIT_KEYS.has(normalizeKey(key)) &&
-      isUsableToken(candidate)
-    ) {
-      return String(candidate).trim();
-    }
-  }
-
-  for (const candidate of Object.values(value)) {
-    const found = findUnitsInValue(
-      candidate,
-      depth + 1
-    );
-
-    if (found) return found;
-  }
-
-  return null;
+  return firstNonEmptyValue([
+    response?.token,
+    response?.Token,
+    response?.purchased_code,
+    response?.PurchasedCode,
+    response?.token_number,
+    response?.tokenNumber,
+    content?.token,
+    content?.Token,
+    content?.purchased_code,
+    content?.PurchasedCode,
+    transactions?.token,
+    transactions?.Token,
+    transactions?.purchased_code,
+    transactions?.PurchasedCode,
+    extras?.token,
+    extras?.Token,
+    extras?.purchased_code,
+    extras?.PurchasedCode,
+  ]);
 }
 
 function extractElectricityUnits(response) {
-  return findUnitsInValue(response);
-}
+  const content = response?.content || {};
+  const transactions = content?.transactions || {};
+  const extras = transactions?.extras || {};
 
-// ============================================================
-// RESPONSE DIAGNOSTICS
-// NEVER LOG TOKEN VALUES OR API SECRETS
-// ============================================================
+  return firstNonEmptyValue([
+    response?.units,
+    response?.Units,
+    content?.units,
+    content?.Units,
+    transactions?.units,
+    transactions?.Units,
+    extras?.units,
+    extras?.Units,
+  ]);
+}
 
 function getResponseDiagnostics(response) {
   const content = response?.content || {};
   const transactions = content?.transactions || {};
-  const extras = transactions?.extras;
-
-  const extrasType = Array.isArray(extras)
-    ? 'array'
-    : typeof extras;
+  const extras = transactions?.extras || {};
 
   return {
     responseKeys: Object.keys(response || {}),
     contentKeys: Object.keys(content || {}),
     transactionKeys: Object.keys(transactions || {}),
-    extrasType,
-    extrasKeys:
-      extras && typeof extras === 'object'
-        ? Object.keys(extras)
-        : [],
+    extrasKeys: Object.keys(extras || {}),
     code: response?.code || null,
-    responseDescription:
-      response?.response_description || null,
-    tokenPresent: Boolean(
-      extractElectricityToken(response)
-    ),
-    unitsPresent: Boolean(
-      extractElectricityUnits(response)
-    ),
-    tokenLocations: {
-      response: Boolean(
-        firstNonEmptyValue([
-          response?.token,
-          response?.Token,
-          response?.purchased_code,
-        ])
-      ),
-      content: Boolean(
-        findTokenInValue(content)
-      ),
-      transactions: Boolean(
-        findTokenInValue(transactions)
-      ),
-      extras: Boolean(
-        findTokenInValue(extras)
-      ),
+    responseDescription: response?.response_description || null,
+    tokenFields: {
+      responseToken: Boolean(firstNonEmptyValue([response?.token])),
+      responseTokenCapitalized: Boolean(firstNonEmptyValue([response?.Token])),
+      responsePurchasedCode: Boolean(firstNonEmptyValue([response?.purchased_code])),
+      contentToken: Boolean(firstNonEmptyValue([content?.token, content?.Token])),
+      transactionToken: Boolean(firstNonEmptyValue([transactions?.token, transactions?.Token])),
+      transactionPurchasedCode: Boolean(firstNonEmptyValue([
+        transactions?.purchased_code,
+        transactions?.PurchasedCode,
+      ])),
+      extrasToken: Boolean(firstNonEmptyValue([extras?.token, extras?.Token])),
+      extrasPurchasedCode: Boolean(firstNonEmptyValue([
+        extras?.purchased_code,
+        extras?.PurchasedCode,
+      ])),
     },
-    errors: response?.content?.errors || null,
+    unitsPresent: Boolean(extractElectricityUnits(response)),
   };
 }
 
@@ -423,19 +219,11 @@ function getResponseDiagnostics(response) {
 // VTPASS API REQUEST
 // ============================================================
 
-async function vtpassRequest(
-  endpoint,
-  payload,
-  method = 'POST'
-) {
+async function vtpassRequest(endpoint, payload, method = 'POST') {
   validateVTPassConfig();
 
   const controller = new AbortController();
-
-  const timeout = setTimeout(
-    () => controller.abort(),
-    REQUEST_TIMEOUT_MS
-  );
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const headers = {
@@ -450,33 +238,21 @@ async function vtpassRequest(
       delete headers['secret-key'];
     }
 
-    const response = await fetch(
-      `${VTPASS_BASE_URL}/api/${endpoint}`,
-      {
-        method,
-        headers,
-        ...(method === 'POST'
-          ? { body: JSON.stringify(payload) }
-          : {}),
-        signal: controller.signal,
-      }
-    );
+    const response = await fetch(`${VTPASS_BASE_URL}/api/${endpoint}`, {
+      method,
+      headers,
+      ...(method === 'POST' ? { body: JSON.stringify(payload) } : {}),
+      signal: controller.signal,
+    });
 
     const responseText = await response.text();
-
     let data;
 
     try {
-      data = responseText
-        ? JSON.parse(responseText)
-        : {};
+      data = responseText ? JSON.parse(responseText) : {};
     } catch {
-      const error = new Error(
-        'VTPass returned an invalid JSON response.'
-      );
-
+      const error = new Error('VTPass returned an invalid JSON response.');
       error.httpStatus = response.status;
-
       throw error;
     }
 
@@ -489,7 +265,6 @@ async function vtpassRequest(
 
       error.httpStatus = response.status;
       error.providerResponse = data;
-
       throw error;
     }
 
@@ -499,9 +274,7 @@ async function vtpassRequest(
       const timeoutError = new Error(
         'VTPass request timed out. Transaction status must be checked.'
       );
-
       timeoutError.code = 'VTPASS_TIMEOUT';
-
       throw timeoutError;
     }
 
@@ -521,37 +294,70 @@ async function verifyElectricityMeter({
   meterType,
 }) {
   const normalizedProvider = normalizeProvider(provider);
-
-  const serviceID =
-    getElectricityServiceId(normalizedProvider);
-
-  const normalizedMeterType =
-    normalizeMeterType(meterType);
-
+  const serviceID = getElectricityServiceId(normalizedProvider);
+  const normalizedMeterType = normalizeMeterType(meterType);
   const billersCode = String(meterNumber || '').trim();
 
   if (!/^[a-zA-Z0-9-]{5,50}$/.test(billersCode)) {
-    throw new Error(
-      'Invalid electricity meter number.'
-    );
+    throw new Error('Invalid electricity meter number.');
   }
 
-  const response = await vtpassRequest(
-    'merchant-verify',
-    {
+  let response;
+
+  try {
+    response = await vtpassRequest('merchant-verify', {
       billersCode,
       serviceID,
       type: normalizedMeterType,
-    }
-  );
+    });
+  } catch (error) {
+    // Diagnostic logging intentionally masks the meter number and never
+    // prints VTPass credentials or authorization headers.
+    console.error('[VTPASS ELECTRICITY METER VERIFY ERROR]', JSON.stringify({
+      provider: normalizedProvider,
+      serviceID,
+      meterType: normalizedMeterType,
+      meterLength: billersCode.length,
+      meterLastFour: billersCode.slice(-4),
+      baseHost: new URL(VTPASS_BASE_URL).host,
+      message: error?.message || 'Unknown VTPass verification error',
+      httpStatus: error?.httpStatus || null,
+      providerCode: error?.providerResponse?.code || null,
+      providerDescription:
+        error?.providerResponse?.response_description ||
+        error?.providerResponse?.message ||
+        null,
+    }));
+    throw error;
+  }
 
   const code = String(response.code || '').trim();
-
   const customerName =
     response.content?.Customer_Name ||
     response.content?.customer_name ||
     response.content?.name ||
     null;
+
+  console.log('[VTPASS ELECTRICITY METER VERIFY RESULT]', JSON.stringify({
+    provider: normalizedProvider,
+    serviceID,
+    meterType: normalizedMeterType,
+    meterLength: billersCode.length,
+    meterLastFour: billersCode.slice(-4),
+    baseHost: new URL(VTPASS_BASE_URL).host,
+    code: code || null,
+    responseDescription: response.response_description || null,
+    contentKeys: Object.keys(response.content || {}),
+    customerNameReturned: Boolean(customerName),
+    customerAddressReturned: Boolean(
+      response.content?.Address || response.content?.address
+    ),
+    wrongBillersCode: response.content?.WrongBillersCode ?? null,
+    verified:
+      ['000', '020'].includes(code) &&
+      Boolean(customerName) &&
+      response.content?.WrongBillersCode !== true,
+  }));
 
   return {
     provider: normalizedProvider,
@@ -594,18 +400,11 @@ async function purchaseElectricity({
   requestId,
 }) {
   const normalizedProvider = normalizeProvider(provider);
-
-  const serviceID =
-    getElectricityServiceId(normalizedProvider);
-
-  const normalizedMeterType =
-    normalizeMeterType(meterType);
+  const serviceID = getElectricityServiceId(normalizedProvider);
+  const normalizedMeterType = normalizeMeterType(meterType);
 
   const billersCode = String(meterNumber || '').trim();
-
-  const normalizedPhone =
-    String(phone || '').replace(/\D/g, '');
-
+  const normalizedPhone = String(phone || '').replace(/\D/g, '');
   const purchaseAmount = Number(amount);
 
   if (!/^[a-zA-Z0-9-]{5,50}$/.test(billersCode)) {
@@ -627,9 +426,7 @@ async function purchaseElectricity({
   }
 
   if (!requestId || String(requestId).trim().length < 10) {
-    throw new Error(
-      'A valid, pre-generated VTPass request ID is required.'
-    );
+    throw new Error('A valid, pre-generated VTPass request ID is required.');
   }
 
   const response = await vtpassRequest('pay', {
@@ -641,41 +438,20 @@ async function purchaseElectricity({
     phone: normalizedPhone,
   });
 
-  const transactions =
-    response?.content?.transactions || {};
-
-  const token = extractElectricityToken(response);
-  const units = extractElectricityUnits(response);
-
-  console.log(
-    '[VTPASS ELECTRICITY PURCHASE STRUCTURE]',
-    JSON.stringify({
-      requestId: String(requestId),
-      ...getResponseDiagnostics(response),
-    })
-  );
+  const transactions = response?.content?.transactions || {};
 
   return {
     provider: 'VTPASS',
     providerRequestId: String(requestId),
-    providerTransactionId:
-      transactions.transactionId || null,
+    providerTransactionId: transactions.transactionId || null,
     code: String(response.code || ''),
     status: transactions.status || null,
-    responseDescription:
-      response.response_description || null,
-    token,
-    units,
-    customerName:
-      response.customerName ||
-      response.CustomerName ||
-      null,
-    customerAddress:
-      response.customerAddress ||
-      response.CustomerAddress ||
-      null,
-    commissionDetails:
-      transactions.commission_details || null,
+    responseDescription: response.response_description || null,
+    token: extractElectricityToken(response),
+    units: extractElectricityUnits(response),
+    customerName: response.customerName || null,
+    customerAddress: response.customerAddress || null,
+    commissionDetails: transactions.commission_details || null,
     rawResponse: response,
   };
 }
@@ -691,33 +467,28 @@ async function requeryElectricityTransaction(requestId) {
 
   const normalizedRequestId = String(requestId).trim();
 
-  const response = await vtpassRequest(
-    'requery',
-    {
-      request_id: normalizedRequestId,
-    }
-  );
+  const response = await vtpassRequest('requery', {
+    request_id: normalizedRequestId,
+  });
 
-  const transactions =
-    response?.content?.transactions || {};
+  const transactions = response?.content?.transactions || {};
 
   console.log(
     '[VTPASS ELECTRICITY REQUERY STRUCTURE]',
     JSON.stringify({
       requestId: normalizedRequestId,
       ...getResponseDiagnostics(response),
+      errors: response?.content?.errors || null,
     })
   );
 
   return {
     provider: 'VTPASS',
     providerRequestId: normalizedRequestId,
-    providerTransactionId:
-      transactions.transactionId || null,
+    providerTransactionId: transactions.transactionId || null,
     code: String(response.code || ''),
     status: transactions.status || null,
-    responseDescription:
-      response.response_description || null,
+    responseDescription: response.response_description || null,
     token: extractElectricityToken(response),
     units: extractElectricityUnits(response),
     rawResponse: response,
