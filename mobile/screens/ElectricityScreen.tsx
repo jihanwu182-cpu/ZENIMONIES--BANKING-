@@ -95,6 +95,18 @@ const PROVIDERS: ElectricityProvider[] = [
   {id: 'YEDC', name: 'Yola Electricity', shortName: 'YEDC'},
 ];
 
+// Providers temporarily unavailable while Sandbox verification/token delivery
+// issues are being resolved. Keep their logos and configuration for restoration.
+const COMING_SOON_PROVIDER_IDS = new Set([
+  'APLE',
+  'EKEDC',
+  'KEDCO',
+  'JED',
+]);
+
+const isProviderAvailable = (id: string) =>
+  !COMING_SOON_PROVIDER_IDS.has(id);
+
 // Local electricity provider logos in mobile/assets/electricity.
 const PROVIDER_LOGOS: Record<string, number> = {
   APLE: require('../assets/electricity/aple.jpg'),
@@ -237,6 +249,14 @@ const displayToken = normalizeElectricityToken(
   };
 
   const handleProviderSelect = (value: string) => {
+    if (!isProviderAvailable(value)) {
+      Alert.alert(
+        'Coming Soon',
+        'This electricity provider is temporarily unavailable while we complete testing.',
+      );
+      return;
+    }
+
     verificationAttemptRef.current = '';
     setProvider(value);
     setShowProviders(false);
@@ -267,6 +287,14 @@ const displayToken = normalizeElectricityToken(
       Alert.alert(
         'Select electricity provider',
         'Please select your electricity distribution company.',
+      );
+      return;
+    }
+
+    if (!isProviderAvailable(provider)) {
+      Alert.alert(
+        'Coming Soon',
+        'This electricity provider is temporarily unavailable while we complete testing.',
       );
       return;
     }
@@ -316,7 +344,7 @@ const displayToken = normalizeElectricityToken(
         error?.message ||
         'Unable to verify this meter number. Please check the details and try again.';
       setStatus('idle');
-      setVerificationError('');
+      setVerificationError(message);
     } finally {
       setLoading(false);
     }
@@ -350,6 +378,14 @@ const displayToken = normalizeElectricityToken(
   }, [provider, meterNumber, meterType, customer, loading, showConfirmation, status]);
 
   const openPinScreen = () => {
+    if (!isProviderAvailable(provider)) {
+      Alert.alert(
+        'Coming Soon',
+        'This electricity provider is temporarily unavailable.',
+      );
+      return;
+    }
+
     if (!customer || !isAmountValid) return;
 
     if (!onPay) {
@@ -365,6 +401,14 @@ const displayToken = normalizeElectricityToken(
   };
 
   const executePayment = async () => {
+  if (!isProviderAvailable(provider)) {
+    Alert.alert(
+      'Coming Soon',
+      'This electricity provider is temporarily unavailable.',
+    );
+    return;
+  }
+
   if (!onPay || !customer || !isPinValid || loading) return;
 
   if (!isAmountValid) {
@@ -688,6 +732,7 @@ const updatedResult: ElectricityPaymentResult = {
         <View style={styles.providerList}>
           {PROVIDERS.map(item => {
             const selected = provider === item.id;
+            const available = isProviderAvailable(item.id);
 
             return (
               <TouchableOpacity
@@ -695,14 +740,19 @@ const updatedResult: ElectricityPaymentResult = {
                 style={[
                   styles.providerOption,
                   selected && styles.providerOptionSelected,
+                  !available && styles.providerOptionDisabled,
                 ]}
                 onPress={() => handleProviderSelect(item.id)}
-                activeOpacity={0.7}
+                disabled={!available || loading || !!customer}
+                activeOpacity={available ? 0.7 : 1}
               >
                 <View style={styles.providerLogoPlaceholder}>
                   <Image
                     source={PROVIDER_LOGOS[item.id]}
-                    style={styles.providerLogoImage}
+                    style={[
+                      styles.providerLogoImage,
+                      !available && styles.providerLogoDisabled,
+                    ]}
                     resizeMode="contain"
                   />
                 </View>
@@ -711,8 +761,8 @@ const updatedResult: ElectricityPaymentResult = {
                   <Text
                     style={[
                       styles.providerOptionName,
-                      selected &&
-                        styles.providerOptionNameSelected,
+                      selected && styles.providerOptionNameSelected,
+                      !available && styles.providerOptionNameDisabled,
                     ]}
                   >
                     {item.name}
@@ -723,16 +773,22 @@ const updatedResult: ElectricityPaymentResult = {
                   </Text>
                 </View>
 
-                <View
-                  style={[
-                    styles.radioOuter,
-                    selected && styles.radioOuterSelected,
-                  ]}
-                >
-                  {selected && (
-                    <View style={styles.radioInner} />
-                  )}
-                </View>
+                {available ? (
+                  <View
+                    style={[
+                      styles.radioOuter,
+                      selected && styles.radioOuterSelected,
+                    ]}
+                  >
+                    {selected && <View style={styles.radioInner} />}
+                  </View>
+                ) : (
+                  <View style={styles.comingSoonBadge}>
+                    <Text style={styles.comingSoonText}>
+                      COMING SOON
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
             );
           })}
@@ -1542,6 +1598,10 @@ const styles = StyleSheet.create({
   providerOptionSelected: {
     backgroundColor: BACKGROUND,
   },
+  providerOptionDisabled: {
+    backgroundColor: '#FAFBF9',
+    opacity: 0.78,
+  },
   providerLogoPlaceholder: {
     width: 46,
     height: 46,
@@ -1559,6 +1619,9 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 8,
   },
+  providerLogoDisabled: {
+    opacity: 0.45,
+  },
   providerOptionDetails: {
     flex: 1,
   },
@@ -1569,6 +1632,9 @@ const styles = StyleSheet.create({
   },
   providerOptionNameSelected: {
     color: DARK_GREEN,
+  },
+  providerOptionNameDisabled: {
+    color: MUTED,
   },
   providerOptionCode: {
     fontSize: 11,
@@ -1592,6 +1658,20 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
     backgroundColor: GREEN,
+  },
+  comingSoonBadge: {
+    backgroundColor: '#F1F3EF',
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+  comingSoonText: {
+    color: MUTED,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   meterTypeContainer: {
     flexDirection: 'row',
