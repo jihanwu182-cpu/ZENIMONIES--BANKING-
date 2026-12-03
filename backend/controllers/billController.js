@@ -407,58 +407,96 @@ const createBillPayment = async (req, res) => {
 // VERIFY ELECTRICITY METER — VTPASS
 // ============================================================
 
+
 const verifyElectricityMeter = async (req, res) => {
+  const {
+    provider,
+    meter_number,
+    meter_type,
+  } = req.body || {};
+
+  const normalizedProvider = String(provider || '')
+    .trim()
+    .toUpperCase();
+
+  // Frontend uses PHEDC; VTPass uses PHED.
+  const vtpassProvider =
+    normalizedProvider === 'PHEDC'
+      ? 'PHED'
+      : normalizedProvider;
+
+  const normalizedMeterNumber =
+    String(meter_number || '').trim();
+
+  const normalizedMeterType =
+    String(meter_type || '').trim().toLowerCase();
+
+  const diagnostic = {
+    provider: normalizedProvider || null,
+    vtpassProvider: vtpassProvider || null,
+    meterType: normalizedMeterType || null,
+    meterLength: normalizedMeterNumber.length,
+    meterLastFour: normalizedMeterNumber.slice(-4) || null,
+  };
+
+  if (!normalizedProvider) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please select an electricity provider.',
+    });
+  }
+
+  if (!['prepaid', 'postpaid'].includes(normalizedMeterType)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Meter type must be prepaid or postpaid.',
+    });
+  }
+
+  if (!/^[A-Za-z0-9-]{5,50}$/.test(normalizedMeterNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid electricity meter number.',
+    });
+  }
+
+  console.log(
+    '[ZENIMONIES METER VERIFY REQUEST]',
+    JSON.stringify(diagnostic)
+  );
+
+  let verification;
+
   try {
-    const {
-      provider,
-      meter_number,
-      meter_type,
-    } = req.body || {};
-
-    const normalizedProvider = String(provider || '')
-      .trim()
-      .toUpperCase();
-
-    // Frontend uses PHEDC; VTPass uses PHED.
-    const vtpassProvider =
-      normalizedProvider === 'PHEDC'
-        ? 'PHED'
-        : normalizedProvider;
-
-    const normalizedMeterNumber =
-      String(meter_number || '').trim();
-
-    const normalizedMeterType =
-      String(meter_type || '').trim().toLowerCase();
-
-    if (!normalizedProvider) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please select an electricity provider.',
-      });
-    }
-
-    if (!['prepaid', 'postpaid'].includes(normalizedMeterType)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Meter type must be prepaid or postpaid.',
-      });
-    }
-
-    if (!/^[A-Za-z0-9-]{5,50}$/.test(normalizedMeterNumber)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid electricity meter number.',
-      });
-    }
-
-    const verification = await verifyVTPassMeter({
+    verification = await verifyVTPassMeter({
       provider: vtpassProvider,
       meterNumber: normalizedMeterNumber,
       meterType: normalizedMeterType,
     });
 
-    if (!verification || verification.verified !== true) {
+    const verified =
+      verification?.verified === true;
+
+    console.log(
+      '[ZENIMONIES METER VERIFY RESPONSE]',
+      JSON.stringify({
+        ...diagnostic,
+        serviceID: verification?.serviceID || null,
+        code: verification?.code || null,
+        verified,
+        customerNameReturned: Boolean(
+          verification?.customerName
+        ),
+        customerAddressReturned: Boolean(
+          verification?.customerAddress
+        ),
+        minimumPurchaseAmount:
+          verification?.minimumPurchaseAmount ?? null,
+        canVend: verification?.canVend ?? null,
+      })
+    );
+
+    if (!verification || !verified) {
       return res.status(400).json({
         success: false,
         message:
@@ -486,8 +524,19 @@ const verifyElectricityMeter = async (req, res) => {
     });
   } catch (error) {
     console.error(
-      'VTPass electricity verification error:',
-      error.message
+      '[ZENIMONIES METER VERIFY ERROR]',
+      JSON.stringify({
+        ...diagnostic,
+        message: error?.message || 'Unknown verification error',
+        code: error?.code || null,
+        httpStatus: error?.httpStatus || null,
+        providerCode:
+          error?.providerResponse?.code || null,
+        providerDescription:
+          error?.providerResponse?.response_description ||
+          error?.providerResponse?.message ||
+          null,
+      })
     );
 
     return res.status(502).json({
