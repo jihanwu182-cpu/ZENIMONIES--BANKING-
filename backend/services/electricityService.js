@@ -429,6 +429,81 @@ async function verifyElectricityMeter({
   };
 }
 
+ // ============================================================
+ // PURCHASE ELECTRICITY
+ // ============================================================
+
+async function purchaseElectricity({
+  provider,
+  meterNumber,
+  meterType,
+  amount,
+  phone,
+  requestId,
+}) {
+  const normalizedProvider = normalizeProvider(provider);
+  const serviceID = getElectricityServiceId(normalizedProvider);
+  const normalizedMeterType = normalizeMeterType(meterType);
+
+  const billersCode = String(meterNumber || '').trim();
+  const normalizedPhone = String(phone || '').replace(/\D/g, '');
+  const purchaseAmount = Number(amount);
+
+  if (!/^[a-zA-Z0-9-]{5,50}$/.test(billersCode)) {
+    throw new Error('Invalid electricity meter number.');
+  }
+
+  if (
+    !Number.isFinite(purchaseAmount) ||
+    purchaseAmount < MIN_ELECTRICITY_AMOUNT ||
+    purchaseAmount > MAX_ELECTRICITY_AMOUNT
+  ) {
+    throw new Error(
+      `Electricity purchases must be between ₦${MIN_ELECTRICITY_AMOUNT.toLocaleString('en-NG')} and ₦${MAX_ELECTRICITY_AMOUNT.toLocaleString('en-NG')}.`
+    );
+  }
+
+  if (!/^0\d{10}$/.test(normalizedPhone)) {
+    throw new Error('Invalid Nigerian phone number.');
+  }
+
+  if (!requestId || String(requestId).trim().length < 10) {
+    throw new Error('A valid, pre-generated VTPass request ID is required.');
+  }
+
+  const response = await vtpassRequest('pay', {
+    request_id: String(requestId),
+    serviceID,
+    billersCode,
+    variation_code: normalizedMeterType,
+    amount: purchaseAmount,
+    phone: normalizedPhone,
+  });
+
+  const transactions = response?.content?.transactions || {};
+
+  return {
+    provider: 'VTPASS',
+    providerRequestId: String(requestId),
+    providerTransactionId: transactions.transactionId || null,
+    code: String(response.code || ''),
+    status: transactions.status || null,
+    responseDescription: response.response_description || null,
+    token: extractElectricityToken(response),
+    units: extractElectricityUnits(response),
+    customerName:
+      response.customerName ||
+      response.CustomerName ||
+      null,
+    customerAddress:
+      response.customerAddress ||
+      response.CustomerAddress ||
+      null,
+    commissionDetails: transactions.commission_details || null,
+    rawResponse: response,
+  };
+}
+
 // ============================================================
 // REQUERY ELECTRICITY TRANSACTION
 // ============================================================
