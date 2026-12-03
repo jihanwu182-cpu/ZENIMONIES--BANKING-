@@ -1,41 +1,36 @@
 
 const axios = require('axios');
 
-const BASE_URL =
-  (
-    process.env.TERMII_BASE_URL ||
-    'https://api.ng.termii.com/api'
-  ).replace(/\/+$/, '');
+const BASE_URL = (
+  process.env.TERMII_BASE_URL ||
+  'https://api.ng.termii.com/api'
+).replace(/\/+$/, '');
 
 const API_KEY = process.env.TERMII_API_KEY;
+
+const SENDER_ID = 'OE Alert';
+const CHANNEL = 'dnd';
 
 // ============================================================
 // PHONE NUMBER FORMAT
 // ============================================================
 
 const formatPhone = (phone) => {
-  let number = String(phone || '')
-    .trim()
-    .replace(/\s+/g, '');
+  const digits = String(phone || '').replace(/\D/g, '');
 
-  if (number.startsWith('+')) {
-    return number;
+  if (/^0[789]\d{9}$/.test(digits)) {
+    return `234${digits.substring(1)}`;
   }
 
-  if (number.startsWith('0')) {
-    return `+234${number.substring(1)}`;
+  if (/^234[789]\d{9}$/.test(digits)) {
+    return digits;
   }
 
-  if (number.startsWith('234')) {
-    return `+${number}`;
-  }
-
-  return number;
+  throw new Error('Invalid Nigerian phone number.');
 };
 
 // ============================================================
 // SAFE TERMII ERROR LOGGING
-// Never log API keys, OTPs or complete request payloads.
 // ============================================================
 
 const logTermiiError = (error) => {
@@ -44,38 +39,30 @@ const logTermiiError = (error) => {
   if (response) {
     const data = response.data || {};
 
-    const safeDetails = {
-      http_status: response.status,
-      error_code:
-        data.code ||
-        data.error_code ||
-        null,
-      message:
-        data.message ||
-        data.error ||
-        data.detail ||
-        null,
-      errors:
-        data.errors ||
-        null,
-    };
-
     console.error(
-      'Termii SMS API rejected request:',
-      JSON.stringify(safeDetails).slice(0, 3000)
+      '[TERMII SMS ERROR]',
+      JSON.stringify({
+        http_status: response.status,
+        error_code: data.code || data.error_code || null,
+        message:
+          data.message ||
+          data.error ||
+          data.detail ||
+          null,
+      }).slice(0, 2000)
     );
 
     return;
   }
 
-  console.error('Termii SMS connection error:', {
+  console.error('[TERMII CONNECTION ERROR]', {
     code: error.code || null,
     message: error.message || 'Unknown connection error',
   });
 };
 
 // ============================================================
-// SEND PHONE OTP
+// SEND PHONE OTP THROUGH TERMII DND
 // ============================================================
 
 const sendPhoneOtp = async ({ phone, otp }) => {
@@ -89,18 +76,26 @@ const sendPhoneOtp = async ({ phone, otp }) => {
     );
   }
 
+  if (!/^\d{6}$/.test(String(otp))) {
+    throw new Error('OTP must contain exactly 6 digits.');
+  }
+
+  const recipient = formatPhone(phone);
+
+  const message =
+    `Your ZENIMONIES verification code is ${otp}. ` +
+    'This code expires in 10 minutes. Do not share it with anyone.';
+
   try {
     const response = await axios.post(
       `${BASE_URL}/sms/send`,
       {
         api_key: API_KEY,
-        to: formatPhone(phone),
-        from: 'Zenimonies',
-        sms:
-          `Your Zenimonies verification code is ${otp}. ` +
-          'It expires in 10 minutes. Do not share this code with anyone.',
+        to: recipient,
+        from: SENDER_ID,
+        sms: message,
         type: 'plain',
-        channel: 'generic',
+        channel: CHANNEL,
       },
       {
         headers: {
@@ -108,6 +103,16 @@ const sendPhoneOtp = async ({ phone, otp }) => {
         },
         timeout: 30000,
       }
+    );
+
+    console.log(
+      '[TERMII DND SMS ACCEPTED]',
+      JSON.stringify({
+        sender: SENDER_ID,
+        channel: CHANNEL,
+        messageId: response.data?.message_id || null,
+        code: response.data?.code || null,
+      })
     );
 
     return response.data;
