@@ -8,8 +8,8 @@ const BASE_URL = (
 
 const API_KEY = process.env.TERMII_API_KEY;
 
-const SENDER_ID = 'OE Alert';
-const CHANNEL = 'dnd';
+const SENDER_ID = 'N-Alert';
+const CHANNEL = 'generic';
 
 // ============================================================
 // PHONE NUMBER FORMAT
