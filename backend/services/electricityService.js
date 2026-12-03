@@ -311,53 +311,102 @@ async function verifyElectricityMeter({
       type: normalizedMeterType,
     });
   } catch (error) {
-    // Diagnostic logging intentionally masks the meter number and never
-    // prints VTPass credentials or authorization headers.
-    console.error('[VTPASS ELECTRICITY METER VERIFY ERROR]', JSON.stringify({
+    console.error(
+      '[VTPASS ELECTRICITY METER VERIFY ERROR]',
+      JSON.stringify({
+        provider: normalizedProvider,
+        serviceID,
+        meterType: normalizedMeterType,
+        meterLength: billersCode.length,
+        meterLastFour: billersCode.slice(-4),
+        baseHost: new URL(VTPASS_BASE_URL).host,
+        message: error?.message || 'Unknown verification error',
+        httpStatus: error?.httpStatus || null,
+        providerCode: error?.providerResponse?.code || null,
+        providerDescription:
+          error?.providerResponse?.response_description ||
+          error?.providerResponse?.message ||
+          null,
+      })
+    );
+
+    throw error;
+  }
+
+  const content = response?.content || {};
+
+  // VTPass providers may use different capitalization.
+  // JED returns Customer_Name and Address.
+  const customerName = firstNonEmptyValue([
+    content.Customer_Name,
+    content.customer_name,
+    content.CustomerName,
+    content.customerName,
+    content.name,
+  ]);
+
+  const customerAddress = firstNonEmptyValue([
+    content.Address,
+    content.address,
+    content.Customer_Address,
+    content.customer_address,
+    content.CustomerAddress,
+    content.customerAddress,
+  ]);
+
+  const minimumPurchaseAmount = firstNonEmptyValue([
+    content.Min_Purchase_Amount,
+    content.Minimum_Amount,
+    content.minimum_purchase_amount,
+    content.minimum_amount,
+  ]);
+
+  const customerAccountType = firstNonEmptyValue([
+    content.Customer_Account_Type,
+    content.customer_account_type,
+    content.CustomerAccountType,
+  ]);
+
+  const code = String(response?.code || '').trim();
+
+  const hasProviderError = Boolean(
+    content.error ||
+    content.WrongBillersCode === true ||
+    content.wrongBillersCode === true
+  );
+
+  const verified =
+    ['000', '020'].includes(code) &&
+    Boolean(customerName) &&
+    !hasProviderError;
+
+  console.log(
+    '[VTPASS ELECTRICITY METER VERIFY RESULT]',
+    JSON.stringify({
       provider: normalizedProvider,
       serviceID,
       meterType: normalizedMeterType,
       meterLength: billersCode.length,
       meterLastFour: billersCode.slice(-4),
       baseHost: new URL(VTPASS_BASE_URL).host,
-      message: error?.message || 'Unknown VTPass verification error',
-      httpStatus: error?.httpStatus || null,
-      providerCode: error?.providerResponse?.code || null,
-      providerDescription:
-        error?.providerResponse?.response_description ||
-        error?.providerResponse?.message ||
+      code,
+      responseDescription:
+        response?.response_description || null,
+      contentKeys: Object.keys(content),
+      customerNameReturned: Boolean(customerName),
+      customerAddressReturned: Boolean(customerAddress),
+      minimumPurchaseAmountReturned:
+        Boolean(minimumPurchaseAmount),
+      customerAccountTypeReturned:
+        Boolean(customerAccountType),
+      providerErrorReturned: Boolean(content.error),
+      wrongBillersCode:
+        content.WrongBillersCode ??
+        content.wrongBillersCode ??
         null,
-    }));
-    throw error;
-  }
-
-  const code = String(response.code || '').trim();
-  const customerName =
-    response.content?.Customer_Name ||
-    response.content?.customer_name ||
-    response.content?.name ||
-    null;
-
-  console.log('[VTPASS ELECTRICITY METER VERIFY RESULT]', JSON.stringify({
-    provider: normalizedProvider,
-    serviceID,
-    meterType: normalizedMeterType,
-    meterLength: billersCode.length,
-    meterLastFour: billersCode.slice(-4),
-    baseHost: new URL(VTPASS_BASE_URL).host,
-    code: code || null,
-    responseDescription: response.response_description || null,
-    contentKeys: Object.keys(response.content || {}),
-    customerNameReturned: Boolean(customerName),
-    customerAddressReturned: Boolean(
-      response.content?.Address || response.content?.address
-    ),
-    wrongBillersCode: response.content?.WrongBillersCode ?? null,
-    verified:
-      ['000', '020'].includes(code) &&
-      Boolean(customerName) &&
-      response.content?.WrongBillersCode !== true,
-  }));
+      verified,
+    })
+  );
 
   return {
     provider: normalizedProvider,
@@ -365,93 +414,17 @@ async function verifyElectricityMeter({
     meterNumber: billersCode,
     meterType: normalizedMeterType,
     code,
-    verified:
-      ['000', '020'].includes(code) &&
-      Boolean(customerName) &&
-      response.content?.WrongBillersCode !== true,
+    verified,
     customerName,
-    customerAddress:
-      response.content?.Address ||
-      response.content?.address ||
+    customerAddress,
+    customerAccountType,
+    minimumPurchaseAmount,
+    canVend:
+      content.Can_Vend ??
+      content.can_vend ??
       null,
-    customerAccountType:
-      response.content?.Customer_Account_Type || null,
-    minimumPurchaseAmount:
-      response.content?.Min_Purchase_Amount ??
-      response.content?.Minimum_Amount ??
-      null,
-    canVend: response.content?.Can_Vend ?? null,
     commissionDetails:
-      response.content?.commission_details || null,
-    rawResponse: response,
-  };
-}
-
-// ============================================================
-// PURCHASE ELECTRICITY
-// ============================================================
-
-async function purchaseElectricity({
-  provider,
-  meterNumber,
-  meterType,
-  amount,
-  phone,
-  requestId,
-}) {
-  const normalizedProvider = normalizeProvider(provider);
-  const serviceID = getElectricityServiceId(normalizedProvider);
-  const normalizedMeterType = normalizeMeterType(meterType);
-
-  const billersCode = String(meterNumber || '').trim();
-  const normalizedPhone = String(phone || '').replace(/\D/g, '');
-  const purchaseAmount = Number(amount);
-
-  if (!/^[a-zA-Z0-9-]{5,50}$/.test(billersCode)) {
-    throw new Error('Invalid electricity meter number.');
-  }
-
-  if (
-    !Number.isFinite(purchaseAmount) ||
-    purchaseAmount < MIN_ELECTRICITY_AMOUNT ||
-    purchaseAmount > MAX_ELECTRICITY_AMOUNT
-  ) {
-    throw new Error(
-      `Electricity purchases must be between ₦${MIN_ELECTRICITY_AMOUNT.toLocaleString('en-NG')} and ₦${MAX_ELECTRICITY_AMOUNT.toLocaleString('en-NG')}.`
-    );
-  }
-
-  if (!/^0\d{10}$/.test(normalizedPhone)) {
-    throw new Error('Invalid Nigerian phone number.');
-  }
-
-  if (!requestId || String(requestId).trim().length < 10) {
-    throw new Error('A valid, pre-generated VTPass request ID is required.');
-  }
-
-  const response = await vtpassRequest('pay', {
-    request_id: String(requestId),
-    serviceID,
-    billersCode,
-    variation_code: normalizedMeterType,
-    amount: purchaseAmount,
-    phone: normalizedPhone,
-  });
-
-  const transactions = response?.content?.transactions || {};
-
-  return {
-    provider: 'VTPASS',
-    providerRequestId: String(requestId),
-    providerTransactionId: transactions.transactionId || null,
-    code: String(response.code || ''),
-    status: transactions.status || null,
-    responseDescription: response.response_description || null,
-    token: extractElectricityToken(response),
-    units: extractElectricityUnits(response),
-    customerName: response.customerName || null,
-    customerAddress: response.customerAddress || null,
-    commissionDetails: transactions.commission_details || null,
+      content.commission_details || null,
     rawResponse: response,
   };
 }
