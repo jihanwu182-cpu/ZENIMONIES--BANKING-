@@ -1,3 +1,4 @@
+
 const crypto = require('crypto');
 const pool = require('../config/database');
 
@@ -9,6 +10,14 @@ const OTP_LENGTH = 6;
 const OTP_EXPIRY_MINUTES = 10;
 const MAX_OTP_ATTEMPTS = 5;
 
+// ============================================================
+// TERMII SETTINGS
+// ============================================================
+
+const TERMII_API_URL = 'https://api.ng.termii.com/api/sms/send';
+const TERMII_SENDER_ID = 'OE Alert';
+const TERMII_CHANNEL = 'dnd';
+const TERMII_API_KEY = process.env.TERMII_API_KEY;
 
 // ============================================================
 // HELPERS
@@ -21,7 +30,6 @@ const generateOtp = () => {
     .padStart(OTP_LENGTH, '0');
 };
 
-
 const hashOtp = (otp) => {
   return crypto
     .createHash('sha256')
@@ -29,19 +37,126 @@ const hashOtp = (otp) => {
     .digest('hex');
 };
 
+// Convert Nigerian phone numbers to international format.
+const normalizeNigerianPhone = (phone) => {
+  const digits = String(phone || '').replace(/\D/g, '');
+
+  if (/^0[789]\d{9}$/.test(digits)) {
+    return `234${digits.slice(1)}`;
+  }
+
+  if (/^234[789]\d{9}$/.test(digits)) {
+    return digits;
+  }
+
+  return null;
+};
+
+// ============================================================
+// SEND SMS THROUGH TERMII DND
+// ============================================================
+
+const sendTermiiSms = async (phone, otp) => {
+  if (!TERMII_API_KEY) {
+    throw new Error('TERMII_API_KEY is not configured.');
+  }
+
+  const recipient = normalizeNigerianPhone(phone);
+
+  if (!recipient) {
+    throw new Error('Invalid Nigerian phone number.');
+  }
+
+  const message =
+    `Your ZENIMONIES verification code is ${otp}. ` +
+    'This code expires in 10 minutes. Do not share it with anyone.';
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 20000);
+
+  try {
+    const response = await fetch(TERMII_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        api_key: TERMII_API_KEY,
+        to: recipient,
+        from: TERMII_SENDER_ID,
+        sms: message,
+        type: 'plain',
+        channel: TERMII_CHANNEL,
+      }),
+      signal: controller.signal,
+    });
+
+    const responseText = await response.text();
+
+    let data;
+
+    try {
+      data = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      throw new Error('Termii returned an invalid response.');
+    }
+
+    if (!response.ok || !data.message_id) {
+      console.error(
+        '[TERMII SMS ERROR]',
+        JSON.stringify({
+          httpStatus: response.status,
+          message: data.message || 'SMS request failed',
+        })
+      );
+
+      throw new Error(
+        data.message || 'Termii could not send the SMS.'
+      );
+    }
+
+    console.log(
+      '[TERMII SMS ACCEPTED]',
+      JSON.stringify({
+        messageId: data.message_id,
+        sender: TERMII_SENDER_ID,
+        channel: TERMII_CHANNEL,
+      })
+    );
+
+    return data;
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('Termii SMS request timed out.');
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+};
 
 // ============================================================
 // SEND PHONE OTP
 //
 // POST /api/auth/send-phone-otp
-//
-// The OTP is generated securely and stored as a hash.
-// In production, connect the sendOtp() section to an approved
-// SMS provider. We do NOT expose the OTP in the API response.
 // ============================================================
 
 const sendPhoneOtp = async (req, res) => {
-  const userId = req.user.id;
+  const userId = req.user?.id;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication required.',
+    });
+  }
+
+  let savedTokenId = null;
 
   try {
     const userResult = await pool.query(
@@ -59,7 +174,7 @@ const sendPhoneOtp = async (req, res) => {
     if (userResult.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        message: 'User not found',
+        message: 'User not found.',
       });
     }
 
@@ -68,14 +183,30 @@ const sendPhoneOtp = async (req, res) => {
     if (user.is_verified) {
       return res.status(400).json({
         success: false,
-        message: 'Phone number is already verified',
+        message: 'Phone number is already verified.',
       });
     }
 
     if (!user.phone) {
       return res.status(400).json({
         success: false,
-        message: 'No phone number is registered on this account',
+        message: 'No phone number is registered on this account.',
+      });
+    }
+
+    if (!normalizeNigerianPhone(user.phone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'The registered phone number is invalid.',
+      });
+    }
+
+    if (!TERMII_API_KEY) {
+      console.error('TERMII_API_KEY is missing.');
+
+      return res.status(500).json({
+        success: false,
+        message: 'SMS service is not configured.',
       });
     }
 
@@ -95,11 +226,11 @@ const sendPhoneOtp = async (req, res) => {
     const tokenHash = hashOtp(otp);
 
     const expiresAt = new Date(
-      Date.now() +
-        OTP_EXPIRY_MINUTES * 60 * 1000
+      Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000
     );
 
-    await pool.query(
+    // Store OTP hash before sending SMS.
+    const tokenResult = await pool.query(
       `
       INSERT INTO security_tokens (
         user_id,
@@ -113,36 +244,17 @@ const sendPhoneOtp = async (req, res) => {
         'phone_verification',
         $3
       )
+      RETURNING id
       `,
-      [
-        userId,
-        tokenHash,
-        expiresAt,
-      ]
+      [userId, tokenHash, expiresAt]
     );
 
-    // ========================================================
-    // SMS PROVIDER INTEGRATION
-    // ========================================================
-    //
-    // Connect an approved SMS provider here.
-    //
-    // Example:
-    //
-    // await sendSms(
-    //   user.phone,
-    //   `Your Zenimonies verification code is ${otp}`
-    // );
-    //
-    // IMPORTANT:
-    // Never return the OTP from this endpoint in production.
-    //
-    // ========================================================
+    savedTokenId = tokenResult.rows[0].id;
 
-    console.log(
-      `Phone OTP generated for user ${userId}`
-    );
+    // Send OTP using approved Termii DND channel.
+    await sendTermiiSms(user.phone, otp);
 
+    // Audit successful OTP request.
     await pool.query(
       `
       INSERT INTO audit_logs (
@@ -162,7 +274,7 @@ const sendPhoneOtp = async (req, res) => {
       `,
       [
         userId,
-        'Phone verification OTP requested',
+        'Phone verification OTP sent through Termii DND.',
         req.ip || null,
         req.get('user-agent') || null,
       ]
@@ -172,23 +284,41 @@ const sendPhoneOtp = async (req, res) => {
       success: true,
       message:
         'Verification code has been sent to your registered phone number.',
-      expires_in_minutes:
-        OTP_EXPIRY_MINUTES,
+      expires_in_minutes: OTP_EXPIRY_MINUTES,
     });
   } catch (error) {
     console.error(
       'Send phone OTP error:',
-      error
+      error.message
     );
 
-    return res.status(500).json({
+    // Invalidate the OTP if SMS sending fails.
+    if (savedTokenId) {
+      try {
+        await pool.query(
+          `
+          UPDATE security_tokens
+          SET used_at = CURRENT_TIMESTAMP
+          WHERE id = $1
+            AND used_at IS NULL
+          `,
+          [savedTokenId]
+        );
+      } catch (invalidateError) {
+        console.error(
+          'OTP invalidation error:',
+          invalidateError.message
+        );
+      }
+    }
+
+    return res.status(502).json({
       success: false,
       message:
-        'Unable to send verification code',
+        'Unable to send verification code. Please try again.',
     });
   }
 };
-
 
 // ============================================================
 // VERIFY PHONE OTP
@@ -202,17 +332,23 @@ const sendPhoneOtp = async (req, res) => {
 // ============================================================
 
 const verifyPhoneOtp = async (req, res) => {
-  const userId = req.user.id;
+  const userId = req.user?.id;
 
   const otp = String(
     req.body?.otp || ''
   ).trim();
 
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication required.',
+    });
+  }
+
   if (!/^\d{6}$/.test(otp)) {
     return res.status(400).json({
       success: false,
-      message:
-        'OTP must contain exactly 6 digits',
+      message: 'OTP must contain exactly 6 digits.',
     });
   }
 
@@ -239,7 +375,7 @@ const verifyPhoneOtp = async (req, res) => {
 
       return res.status(404).json({
         success: false,
-        message: 'User not found',
+        message: 'User not found.',
       });
     }
 
@@ -250,8 +386,7 @@ const verifyPhoneOtp = async (req, res) => {
 
       return res.status(400).json({
         success: false,
-        message:
-          'Phone number is already verified',
+        message: 'Phone number is already verified.',
       });
     }
 
@@ -287,13 +422,9 @@ const verifyPhoneOtp = async (req, res) => {
 
     const token = tokenResult.rows[0];
 
-    // ========================================================
-    // CHECK EXPIRATION
-    // ========================================================
-
+    // Check expiration.
     if (
-      new Date(token.expires_at).getTime() <=
-      Date.now()
+      new Date(token.expires_at).getTime() <= Date.now()
     ) {
       await client.query(
         `
@@ -313,24 +444,17 @@ const verifyPhoneOtp = async (req, res) => {
       });
     }
 
-    // ========================================================
-    // CHECK OTP
-    // ========================================================
-
+    // Check OTP.
     if (token.token_hash !== tokenHash) {
       await client.query('ROLLBACK');
 
       return res.status(400).json({
         success: false,
-        message:
-          'Invalid verification code.',
+        message: 'Invalid verification code.',
       });
     }
 
-    // ========================================================
-    // MARK OTP AS USED
-    // ========================================================
-
+    // Mark OTP as used.
     await client.query(
       `
       UPDATE security_tokens
@@ -340,10 +464,7 @@ const verifyPhoneOtp = async (req, res) => {
       [token.id]
     );
 
-    // ========================================================
-    // VERIFY USER PHONE
-    // ========================================================
-
+    // Verify user phone.
     await client.query(
       `
       UPDATE users
@@ -355,10 +476,7 @@ const verifyPhoneOtp = async (req, res) => {
       [userId]
     );
 
-    // ========================================================
-    // AUDIT LOG
-    // ========================================================
-
+    // Audit log.
     await client.query(
       `
       INSERT INTO audit_logs (
@@ -378,7 +496,7 @@ const verifyPhoneOtp = async (req, res) => {
       `,
       [
         userId,
-        'Phone number successfully verified using OTP',
+        'Phone number successfully verified using OTP.',
         req.ip || null,
         req.get('user-agent') || null,
       ]
@@ -388,30 +506,27 @@ const verifyPhoneOtp = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message:
-        'Phone number verified successfully.',
+      message: 'Phone number verified successfully.',
       verified: true,
     });
   } catch (error) {
     try {
       await client.query('ROLLBACK');
-    } catch {}
+    } catch (_) {}
 
     console.error(
       'Verify phone OTP error:',
-      error
+      error.message
     );
 
     return res.status(500).json({
       success: false,
-      message:
-        'Unable to verify phone number',
+      message: 'Unable to verify phone number.',
     });
   } finally {
     client.release();
   }
 };
-
 
 // ============================================================
 // EXPORTS
