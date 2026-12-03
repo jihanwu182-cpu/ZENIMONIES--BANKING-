@@ -8,7 +8,7 @@ const BASE_URL = (
 
 const API_KEY = process.env.TERMII_API_KEY;
 const SENDER_ID = 'N-Alert';
-const CHANNEL = 'generic';
+const CHANNEL = 'dnd';
 
 function formatPhone(phone) {
   let digits = String(phone || '').replace(/\D/g, '');
