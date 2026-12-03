@@ -1,5 +1,4 @@
 
-
 const crypto = require('crypto');
 const pool = require('../config/database');
 
@@ -33,6 +32,13 @@ const hashOtp = (otp) => {
     .digest('hex');
 };
 
+const isValidStoredHash = (storedHash) => {
+  return (
+    typeof storedHash === 'string' &&
+    /^[a-f0-9]{64}$/i.test(storedHash)
+  );
+};
+
 // ============================================================
 // SEND PHONE OTP
 //
@@ -54,10 +60,7 @@ const sendPhoneOtp = async (req, res) => {
   try {
     const userResult = await pool.query(
       `
-      SELECT
-        id,
-        phone,
-        is_verified
+      SELECT id, phone, is_verified
       FROM users
       WHERE id = $1
       `,
@@ -87,7 +90,7 @@ const sendPhoneOtp = async (req, res) => {
       });
     }
 
-    // Invalidate previous unused OTPs.
+    // Invalidate all previous unused OTPs.
     await pool.query(
       `
       UPDATE security_tokens
@@ -103,8 +106,7 @@ const sendPhoneOtp = async (req, res) => {
     const tokenHash = hashOtp(otp);
 
     const expiresAt = new Date(
-      Date.now() +
-      OTP_EXPIRY_MINUTES * 60 * 1000
+      Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000
     );
 
     // Save OTP hash before sending SMS.
@@ -114,32 +116,23 @@ const sendPhoneOtp = async (req, res) => {
         user_id,
         token_hash,
         token_type,
-        expires_at
+        expires_at,
+        attempts
       )
-      VALUES (
-        $1,
-        $2,
-        'phone_verification',
-        $3
-      )
+      VALUES ($1, $2, 'phone_verification', $3, 0)
       RETURNING id
       `,
-      [
-        userId,
-        tokenHash,
-        expiresAt,
-      ]
+      [userId, tokenHash, expiresAt]
     );
 
     savedTokenId = tokenResult.rows[0].id;
 
-    // Send SMS using the existing Termii service.
+    // Send SMS through the existing Termii service.
     await sendTermiiOtp({
       phone: user.phone,
       otp,
     });
 
-    // Audit successful SMS request.
     await pool.query(
       `
       INSERT INTO audit_logs (
@@ -149,17 +142,11 @@ const sendPhoneOtp = async (req, res) => {
         ip_address,
         user_agent
       )
-      VALUES (
-        $1,
-        'phone_otp_requested',
-        $2,
-        $3,
-        $4
-      )
+      VALUES ($1, 'phone_otp_requested', $2, $3, $4)
       `,
       [
         userId,
-        'Phone verification OTP sent through Termii DND.',
+        'Phone verification OTP sent through Termii.',
         req.ip || null,
         req.get('user-agent') || null,
       ]
@@ -178,7 +165,7 @@ const sendPhoneOtp = async (req, res) => {
       error.message
     );
 
-    // Invalidate OTP if SMS sending or audit logging fails.
+    // Invalidate the OTP if sending or audit logging fails.
     if (savedTokenId) {
       try {
         await pool.query(
@@ -243,13 +230,10 @@ const verifyPhoneOtp = async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // Lock user record.
+    // Lock user record to prevent concurrent verification.
     const userResult = await client.query(
       `
-      SELECT
-        id,
-        phone,
-        is_verified
+      SELECT id, phone, is_verified
       FROM users
       WHERE id = $1
       FOR UPDATE
@@ -284,7 +268,7 @@ const verifyPhoneOtp = async (req, res) => {
         id,
         token_hash,
         expires_at,
-        used_at
+        attempts
       FROM security_tokens
       WHERE user_id = $1
         AND token_type = 'phone_verification'
@@ -330,11 +314,62 @@ const verifyPhoneOtp = async (req, res) => {
       });
     }
 
-    // Check OTP.
-    const tokenHash = hashOtp(otp);
+    const currentAttempts = Number(token.attempts || 0);
 
-    const suppliedHash = Buffer.from(tokenHash, 'hex');
-    const storedHash = Buffer.from(token.token_hash, 'hex');
+    // Reject an exhausted token.
+    if (
+      !Number.isInteger(currentAttempts) ||
+      currentAttempts < 0 ||
+      currentAttempts >= MAX_OTP_ATTEMPTS
+    ) {
+      await client.query(
+        `
+        UPDATE security_tokens
+        SET used_at = CURRENT_TIMESTAMP
+        WHERE id = $1
+        `,
+        [token.id]
+      );
+
+      await client.query('COMMIT');
+
+      return res.status(429).json({
+        success: false,
+        message:
+          'Too many incorrect attempts. Please request a new verification code.',
+        attempts_remaining: 0,
+      });
+    }
+
+    // Validate stored hash.
+    if (!isValidStoredHash(token.token_hash)) {
+      await client.query(
+        `
+        UPDATE security_tokens
+        SET used_at = CURRENT_TIMESTAMP
+        WHERE id = $1
+        `,
+        [token.id]
+      );
+
+      await client.query('COMMIT');
+
+      return res.status(400).json({
+        success: false,
+        message:
+          'Verification code is invalid. Please request a new code.',
+      });
+    }
+
+    const suppliedHash = Buffer.from(
+      hashOtp(otp),
+      'hex'
+    );
+
+    const storedHash = Buffer.from(
+      token.token_hash,
+      'hex'
+    );
 
     const validHash =
       suppliedHash.length === storedHash.length &&
@@ -343,29 +378,28 @@ const verifyPhoneOtp = async (req, res) => {
         storedHash
       );
 
+    // Incorrect OTP: increment attempts atomically.
     if (!validHash) {
-      // Increment failed attempts atomically.
       const attemptResult = await client.query(
         `
         UPDATE security_tokens
         SET
-          attempts = COALESCE(attempts, 0) + 1,
+          attempts = attempts + 1,
           used_at = CASE
-            WHEN COALESCE(attempts, 0) + 1 >= $2
+            WHEN attempts + 1 >= $2
             THEN CURRENT_TIMESTAMP
             ELSE used_at
           END
         WHERE id = $1
+          AND used_at IS NULL
         RETURNING attempts
         `,
-        [
-          token.id,
-          MAX_OTP_ATTEMPTS,
-        ]
+        [token.id, MAX_OTP_ATTEMPTS]
       );
 
-      const attempts =
-        Number(attemptResult.rows[0]?.attempts || 0);
+      const attempts = Number(
+        attemptResult.rows[0]?.attempts || 0
+      );
 
       await client.query('COMMIT');
 
@@ -382,16 +416,17 @@ const verifyPhoneOtp = async (req, res) => {
         success: false,
         message: 'Invalid verification code.',
         attempts_remaining:
-          MAX_OTP_ATTEMPTS - attempts,
+          Math.max(0, MAX_OTP_ATTEMPTS - attempts),
       });
     }
 
-    // Mark OTP as used.
+    // Correct OTP: mark token as used.
     await client.query(
       `
       UPDATE security_tokens
       SET used_at = CURRENT_TIMESTAMP
       WHERE id = $1
+        AND used_at IS NULL
       `,
       [token.id]
     );
@@ -418,13 +453,7 @@ const verifyPhoneOtp = async (req, res) => {
         ip_address,
         user_agent
       )
-      VALUES (
-        $1,
-        'phone_verified',
-        $2,
-        $3,
-        $4
-      )
+      VALUES ($1, 'phone_verified', $2, $3, $4)
       `,
       [
         userId,
