@@ -23,6 +23,7 @@ const {
 //
 // SAFEGUARDS:
 // - Wallet debit and pending records are atomic.
+// - Wallet arithmetic is performed by PostgreSQL.
 // - Provider request ID is saved before provider purchase.
 // - Provider timeouts remain pending.
 // - Unknown provider responses remain pending.
@@ -35,37 +36,26 @@ const {
 // HELPERS
 // ============================================================
 
-const createReference = () => {
-  return `ZINS-${Date.now()}-${crypto
+const createReference = () =>
+  `ZINS-${Date.now()}-${crypto
     .randomBytes(5)
     .toString('hex')
     .toUpperCase()}`;
-};
 
-const getUserId = (req) => {
-  return (
-    req.user?.id ||
-    req.user?.userId ||
-    req.user?.user_id ||
-    null
-  );
-};
+const getUserId = (req) =>
+  req.user?.id ||
+  req.user?.userId ||
+  req.user?.user_id ||
+  null;
 
-const cleanString = (value) => {
-  return String(value || '').trim();
-};
+const cleanString = (value) =>
+  String(value || '').trim();
 
-const cleanPhoneNumber = (phone) => {
-  return String(phone || '')
-    .replace(/\s+/g, '')
-    .trim();
-};
+const cleanPhoneNumber = (phone) =>
+  String(phone || '').replace(/\s+/g, '').trim();
 
-const isValidPhoneNumber = (phone) => {
-  return /^0\d{10}$/.test(
-    cleanPhoneNumber(phone)
-  );
-};
+const isValidPhoneNumber = (phone) =>
+  /^0\d{10}$/.test(cleanPhoneNumber(phone));
 
 const getInsuranceServiceName = (service) => {
   switch (service) {
@@ -80,25 +70,14 @@ const getInsuranceServiceName = (service) => {
   }
 };
 
-// Identify the original VTpass service from the stored biller name.
-// This is required because requery must use the same authentication
-// method as the original insurance purchase.
 const getInsuranceServiceIdFromPayment = (payment) => {
-  const billerName = cleanString(
-    payment?.biller_name
-  );
+  const billerName = cleanString(payment?.biller_name);
 
-  if (
-    billerName ===
-    'Third-Party Motor Insurance'
-  ) {
+  if (billerName === 'Third-Party Motor Insurance') {
     return INSURANCE_SERVICE_IDS.MOTOR;
   }
 
-  if (
-    billerName ===
-    'Personal Accident Insurance'
-  ) {
+  if (billerName === 'Personal Accident Insurance') {
     return INSURANCE_SERVICE_IDS.PERSONAL_ACCIDENT;
   }
 
@@ -108,96 +87,65 @@ const getInsuranceServiceIdFromPayment = (payment) => {
 const getProviderReference = (
   providerResponse,
   fallbackRequestId = null
-) => {
-  return (
-    providerResponse?.content?.transactions
-      ?.transactionId ||
-    providerResponse?.transactionId ||
-    providerResponse?.requestId ||
-    providerResponse?.raw?.transactionId ||
-    providerResponse?.raw?.requestId ||
-    fallbackRequestId ||
-    null
-  );
-};
+) =>
+  providerResponse?.content?.transactions?.transactionId ||
+  providerResponse?.transactionId ||
+  providerResponse?.requestId ||
+  providerResponse?.raw?.transactionId ||
+  providerResponse?.raw?.requestId ||
+  fallbackRequestId ||
+  null;
 
 const getProviderRequestId = (
   providerResponse,
   fallbackRequestId = null
-) => {
-  return (
-    providerResponse?.raw?.requestId ||
-    providerResponse?.raw?.request_id ||
-    providerResponse?.requestId ||
-    providerResponse?.request_id ||
-    providerResponse?.content?.requestId ||
-    providerResponse?.content?.request_id ||
-    fallbackRequestId ||
-    null
-  );
-};
+) =>
+  providerResponse?.raw?.requestId ||
+  providerResponse?.raw?.request_id ||
+  providerResponse?.requestId ||
+  providerResponse?.request_id ||
+  providerResponse?.content?.requestId ||
+  providerResponse?.content?.request_id ||
+  fallbackRequestId ||
+  null;
 
-const getProviderMessage = (providerResponse) => {
-  return (
-    providerResponse?.responseDescription ||
-    providerResponse?.response_description ||
-    providerResponse?.message ||
-    providerResponse?.raw?.response_description ||
-    providerResponse?.content?.transactions
-      ?.response_description ||
-    null
-  );
-};
+const getProviderMessage = (providerResponse) =>
+  providerResponse?.responseDescription ||
+  providerResponse?.response_description ||
+  providerResponse?.message ||
+  providerResponse?.raw?.response_description ||
+  providerResponse?.content?.transactions?.response_description ||
+  null;
 
-const extractPurchasedCode = (providerResponse) => {
-  return (
-    providerResponse?.purchasedCode ||
-    providerResponse?.purchased_code ||
-    providerResponse?.Pin ||
-    providerResponse?.pin ||
-    providerResponse?.raw?.purchased_code ||
-    providerResponse?.content?.transactions
-      ?.purchased_code ||
-    null
-  );
-};
+const extractPurchasedCode = (providerResponse) =>
+  providerResponse?.purchasedCode ||
+  providerResponse?.purchased_code ||
+  providerResponse?.Pin ||
+  providerResponse?.pin ||
+  providerResponse?.raw?.purchased_code ||
+  providerResponse?.content?.transactions?.purchased_code ||
+  null;
 
-const extractCertificateUrl = (providerResponse) => {
-  return (
-    providerResponse?.certificateUrl ||
-    providerResponse?.certUrl ||
-    providerResponse?.raw?.certUrl ||
-    providerResponse?.raw?.certificateUrl ||
-    providerResponse?.content?.certUrl ||
-    providerResponse?.content?.certificateUrl ||
-    providerResponse?.content?.transactions
-      ?.certUrl ||
-    null
-  );
-};
+const extractCertificateUrl = (providerResponse) =>
+  providerResponse?.certificateUrl ||
+  providerResponse?.certUrl ||
+  providerResponse?.raw?.certUrl ||
+  providerResponse?.raw?.certificateUrl ||
+  providerResponse?.content?.certUrl ||
+  providerResponse?.content?.certificateUrl ||
+  providerResponse?.content?.transactions?.certUrl ||
+  null;
 
-const bodyValueMissing = (value) => {
-  return (
-    value === undefined ||
-    value === null ||
-    String(value).trim() === ''
-  );
-};
+const bodyValueMissing = (value) =>
+  value === undefined ||
+  value === null ||
+  String(value).trim() === '';
 
-const getProviderResponseToStore = (result) => {
-  return (
-    result?.raw ||
-    result?.content ||
-    result ||
-    {}
-  );
-};
+const getProviderResponseToStore = (result) =>
+  result?.raw || result?.content || result || {};
 
 // ============================================================
 // ATOMIC COMPLETION
-//
-// Update bill_payments and transactions together.
-// Never mark one completed if the other update fails.
 // ============================================================
 
 const completeInsurancePayment = async ({
@@ -214,10 +162,7 @@ const completeInsurancePayment = async ({
 
     const paymentResult = await client.query(
       `
-      SELECT
-        id,
-        reference,
-        status
+      SELECT id, reference, status
       FROM bill_payments
       WHERE id = $1
       FOR UPDATE
@@ -226,9 +171,7 @@ const completeInsurancePayment = async ({
     );
 
     if (paymentResult.rows.length === 0) {
-      throw new Error(
-        'Insurance payment not found during completion.'
-      );
+      throw new Error('Insurance payment not found during completion.');
     }
 
     const payment = paymentResult.rows[0];
@@ -251,7 +194,39 @@ const completeInsurancePayment = async ({
       };
     }
 
+    const transactionResult = await client.query(
+      `
+      SELECT reference, status
+      FROM transactions
+      WHERE reference = $1
+      FOR UPDATE
+      `,
+      [reference]
+    );
+
+    if (transactionResult.rows.length === 0) {
+      throw new Error(
+        'Matching insurance transaction not found.'
+      );
+    }
+
+    if (transactionResult.rows[0].status !== 'pending') {
+      throw new Error(
+        'Matching insurance transaction is not pending.'
+      );
+    }
+
     await client.query(
+      `
+      UPDATE transactions
+      SET status = 'completed'
+      WHERE reference = $1
+        AND status = 'pending'
+      `,
+      [reference]
+    );
+
+    const updateResult = await client.query(
       `
       UPDATE bill_payments
       SET
@@ -271,15 +246,11 @@ const completeInsurancePayment = async ({
       ]
     );
 
-    await client.query(
-      `
-      UPDATE transactions
-      SET status = 'completed'
-      WHERE reference = $1
-        AND status = 'pending'
-      `,
-      [reference]
-    );
+    if (updateResult.rowCount !== 1) {
+      throw new Error(
+        'Insurance payment completion update failed.'
+      );
+    }
 
     await client.query('COMMIT');
 
@@ -300,9 +271,6 @@ const completeInsurancePayment = async ({
 
 // ============================================================
 // ATOMIC REFUND
-//
-// Lock bill payment and account.
-// Only a pending payment can be refunded.
 // ============================================================
 
 const refundInsurancePayment = async ({
@@ -335,14 +303,11 @@ const refundInsurancePayment = async ({
     );
 
     if (paymentResult.rows.length === 0) {
-      throw new Error(
-        'Insurance payment not found during refund.'
-      );
+      throw new Error('Insurance payment not found during refund.');
     }
 
     const payment = paymentResult.rows[0];
 
-    // Duplicate refund protection.
     if (payment.status !== 'pending') {
       await client.query('COMMIT');
 
@@ -353,11 +318,18 @@ const refundInsurancePayment = async ({
       };
     }
 
+    const refundAmount = String(payment.amount);
+
+    if (
+      !Number.isFinite(Number(refundAmount)) ||
+      Number(refundAmount) <= 0
+    ) {
+      throw new Error('Invalid insurance refund amount.');
+    }
+
     const accountResult = await client.query(
       `
-      SELECT
-        id,
-        balance
+      SELECT id, balance
       FROM accounts
       WHERE id = $1
       FOR UPDATE
@@ -366,47 +338,35 @@ const refundInsurancePayment = async ({
     );
 
     if (accountResult.rows.length === 0) {
-      throw new Error(
-        'Account not found during insurance refund.'
-      );
+      throw new Error('Account not found during insurance refund.');
     }
 
-    const currentBalance = Number(
+    const balanceBefore = String(
       accountResult.rows[0].balance
     );
 
-    const refundAmount = Number(
-      payment.amount
-    );
-
-    if (
-      !Number.isFinite(currentBalance) ||
-      !Number.isFinite(refundAmount) ||
-      refundAmount <= 0
-    ) {
-      throw new Error(
-        'Invalid insurance refund balance or amount.'
-      );
-    }
-
-    const refundedBalance =
-      currentBalance + refundAmount;
-
-    await client.query(
+    // PostgreSQL performs the addition using NUMERIC arithmetic.
+    const balanceUpdate = await client.query(
       `
       UPDATE accounts
       SET
-        balance = $1,
+        balance = balance + $1::numeric,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $2
+      RETURNING balance
       `,
-      [
-        refundedBalance,
-        payment.account_id,
-      ]
+      [refundAmount, payment.account_id]
     );
 
-    await client.query(
+    if (balanceUpdate.rowCount !== 1) {
+      throw new Error('Insurance wallet refund balance update failed.');
+    }
+
+    const balanceAfter = String(
+      balanceUpdate.rows[0].balance
+    );
+
+    const paymentUpdate = await client.query(
       `
       UPDATE bill_payments
       SET
@@ -428,7 +388,11 @@ const refundInsurancePayment = async ({
       ]
     );
 
-    await client.query(
+    if (paymentUpdate.rowCount !== 1) {
+      throw new Error('Insurance refund payment update failed.');
+    }
+
+    const transactionUpdate = await client.query(
       `
       UPDATE transactions
       SET status = 'failed'
@@ -437,6 +401,12 @@ const refundInsurancePayment = async ({
       `,
       [payment.reference]
     );
+
+    if (transactionUpdate.rowCount !== 1) {
+      throw new Error(
+        'Matching insurance transaction could not be marked failed.'
+      );
+    }
 
     await client.query(
       `
@@ -454,13 +424,13 @@ const refundInsurancePayment = async ({
       VALUES (
         $1,
         'insurance_refund',
-        $2,
+        $2::numeric,
         $3,
         $4,
         $5,
         'completed',
-        $6,
-        $7
+        $6::numeric,
+        $7::numeric
       )
       `,
       [
@@ -469,11 +439,10 @@ const refundInsurancePayment = async ({
         payment.currency || 'NGN',
         `${payment.reference}-REFUND`,
         `Refund for failed ${
-          payment.biller_name ||
-          'insurance payment'
+          payment.biller_name || 'insurance payment'
         }`,
-        currentBalance,
-        refundedBalance,
+        balanceBefore,
+        balanceAfter,
       ]
     );
 
@@ -499,16 +468,13 @@ const refundInsurancePayment = async ({
 
 // ============================================================
 // GET INSURANCE PLANS
-//
-// GET /api/insurance/plans?serviceID=ui-insure
-// GET /api/insurance/plans?serviceID=personal-accident-insurance
+// GET /api/insurance/plans?serviceID=...
 // ============================================================
 
 const getPlans = async (req, res) => {
   try {
     const serviceID = cleanString(
-      req.query?.serviceID ||
-      req.query?.service
+      req.query?.serviceID || req.query?.service
     );
 
     if (!serviceID) {
@@ -519,10 +485,7 @@ const getPlans = async (req, res) => {
       });
     }
 
-    if (
-      !Object.values(INSURANCE_SERVICE_IDS)
-        .includes(serviceID)
-    ) {
+    if (!Object.values(INSURANCE_SERVICE_IDS).includes(serviceID)) {
       return res.status(400).json({
         success: false,
         code: 'UNSUPPORTED_INSURANCE_SERVICE',
@@ -530,13 +493,9 @@ const getPlans = async (req, res) => {
       });
     }
 
-    const result = await getInsurancePlans(
-      serviceID
-    );
+    const result = await getInsurancePlans(serviceID);
 
-    const variations = Array.isArray(
-      result?.content?.variations
-    )
+    const variations = Array.isArray(result?.content?.variations)
       ? result.content.variations
       : [];
 
@@ -563,24 +522,17 @@ const getPlans = async (req, res) => {
         0
       ),
 
-      fixedPrice:
-        variation?.fixedPrice ?? null,
-
+      fixedPrice: variation?.fixedPrice ?? null,
       serviceID,
     }));
 
     return res.status(200).json({
       success: true,
       serviceID,
-
-      serviceName:
-        getInsuranceServiceName(serviceID),
-
+      serviceName: getInsuranceServiceName(serviceID),
       plans,
       data: plans,
-
-      responseDescription:
-        result?.responseDescription || null,
+      responseDescription: result?.responseDescription || null,
     });
   } catch (error) {
     console.error(
@@ -591,27 +543,22 @@ const getPlans = async (req, res) => {
     return res.status(502).json({
       success: false,
       code: 'INSURANCE_PLANS_ERROR',
-      message:
-        'Unable to load insurance plans right now.',
+      message: 'Unable to load insurance plans right now.',
     });
   }
 };
 
 // ============================================================
 // GET MOTOR INSURANCE OPTIONS
-//
-// GET /api/insurance/motor/options
 // ============================================================
 
 const getMotorOptions = async (req, res) => {
   try {
-    const result =
-      await getMotorInsuranceOptions();
+    const result = await getMotorInsuranceOptions();
 
     return res.status(200).json({
       success: true,
-      message:
-        'Motor insurance options loaded successfully.',
+      message: 'Motor insurance options loaded successfully.',
       data: result,
     });
   } catch (error) {
@@ -622,23 +569,18 @@ const getMotorOptions = async (req, res) => {
 
     return res.status(502).json({
       success: false,
-      message:
-        'Unable to load motor insurance options.',
+      message: 'Unable to load motor insurance options.',
     });
   }
 };
 
 // ============================================================
-// GET MOTOR INSURANCE LGAs
-//
-// GET /api/insurance/motor/lga/:stateCode
+// GET MOTOR INSURANCE LGAS
 // ============================================================
 
 const getMotorLgas = async (req, res) => {
   try {
-    const stateCode = cleanString(
-      req.params?.stateCode
-    );
+    const stateCode = cleanString(req.params?.stateCode);
 
     if (!stateCode) {
       return res.status(400).json({
@@ -647,8 +589,7 @@ const getMotorLgas = async (req, res) => {
       });
     }
 
-    const result =
-      await getMotorInsuranceLgas(stateCode);
+    const result = await getMotorInsuranceLgas(stateCode);
 
     return res.status(200).json({
       success: true,
@@ -670,8 +611,6 @@ const getMotorLgas = async (req, res) => {
 
 // ============================================================
 // GET MOTOR INSURANCE MODELS
-//
-// GET /api/insurance/motor/models/:vehicleMakeCode
 // ============================================================
 
 const getMotorModels = async (req, res) => {
@@ -683,20 +622,17 @@ const getMotorModels = async (req, res) => {
     if (!vehicleMakeCode) {
       return res.status(400).json({
         success: false,
-        message:
-          'Vehicle make code is required.',
+        message: 'Vehicle make code is required.',
       });
     }
 
-    const result =
-      await getMotorInsuranceModels(
-        vehicleMakeCode
-      );
+    const result = await getMotorInsuranceModels(
+      vehicleMakeCode
+    );
 
     return res.status(200).json({
       success: true,
-      message:
-        'Vehicle models loaded successfully.',
+      message: 'Vehicle models loaded successfully.',
       data: result,
     });
   } catch (error) {
@@ -707,15 +643,13 @@ const getMotorModels = async (req, res) => {
 
     return res.status(502).json({
       success: false,
-      message:
-        'Unable to load vehicle models.',
+      message: 'Unable to load vehicle models.',
     });
   }
 };
 
 // ============================================================
 // PURCHASE INSURANCE
-//
 // POST /api/insurance
 // ============================================================
 
@@ -743,10 +677,7 @@ const purchase = async (req, res) => {
     });
   }
 
-  if (
-    !Object.values(INSURANCE_SERVICE_IDS)
-      .includes(serviceID)
-  ) {
+  if (!Object.values(INSURANCE_SERVICE_IDS).includes(serviceID)) {
     return res.status(400).json({
       success: false,
       code: 'UNSUPPORTED_INSURANCE_SERVICE',
@@ -767,26 +698,19 @@ const purchase = async (req, res) => {
     });
   }
 
-  const phone = cleanPhoneNumber(
-    req.body?.phone
-  );
+  const phone = cleanPhoneNumber(req.body?.phone);
 
   if (!isValidPhoneNumber(phone)) {
     return res.status(400).json({
       success: false,
       code: 'INVALID_PHONE_NUMBER',
-      message:
-        'Enter a valid Nigerian phone number.',
+      message: 'Enter a valid Nigerian phone number.',
     });
   }
 
-  // ----------------------------------------------------------
   // MOTOR VALIDATION
-  // ----------------------------------------------------------
 
-  if (
-    serviceID === INSURANCE_SERVICE_IDS.MOTOR
-  ) {
+  if (serviceID === INSURANCE_SERVICE_IDS.MOTOR) {
     const requiredFields = [
       ['billersCode', 'Vehicle plate number'],
       ['Insured_Name', 'Insured name'],
@@ -813,14 +737,9 @@ const purchase = async (req, res) => {
     }
   }
 
-  // ----------------------------------------------------------
   // PERSONAL ACCIDENT VALIDATION
-  // ----------------------------------------------------------
 
-  if (
-    serviceID ===
-    INSURANCE_SERVICE_IDS.PERSONAL_ACCIDENT
-  ) {
+  if (serviceID === INSURANCE_SERVICE_IDS.PERSONAL_ACCIDENT) {
     const requiredFields = [
       ['billersCode', 'Full name'],
       ['full_name', 'Full name'],
@@ -849,21 +768,17 @@ const purchase = async (req, res) => {
       return res.status(400).json({
         success: false,
         code: 'INVALID_NEXT_OF_KIN_PHONE',
-        message:
-          'Enter a valid Nigerian next of kin phone number.',
+        message: 'Enter a valid Nigerian next of kin phone number.',
       });
     }
   }
 
-  // ----------------------------------------------------------
   // VERIFY LIVE VTpass PLAN PRICE
-  // ----------------------------------------------------------
 
   let variationsResult;
 
   try {
-    variationsResult =
-      await getInsurancePlans(serviceID);
+    variationsResult = await getInsurancePlans(serviceID);
   } catch (error) {
     console.error(
       'Insurance variation lookup error:',
@@ -907,22 +822,16 @@ const purchase = async (req, res) => {
     selectedVariation?.amount
   );
 
-  if (
-    !Number.isFinite(amount) ||
-    amount <= 0
-  ) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     return res.status(400).json({
       success: false,
       code: 'INVALID_INSURANCE_PLAN_AMOUNT',
-      message:
-        'The selected insurance plan has an invalid price.',
+      message: 'The selected insurance plan has an invalid price.',
     });
   }
 
   const reference = createReference();
-
-  const serviceName =
-    getInsuranceServiceName(serviceID);
+  const serviceName = getInsuranceServiceName(serviceID);
 
   const customerReference = cleanString(
     req.body?.billersCode ||
@@ -931,23 +840,18 @@ const purchase = async (req, res) => {
     req.body?.Insured_Name
   );
 
-  const customerName =
-    cleanString(
-      req.body?.Insured_Name ||
-      req.body?.full_name ||
-      req.body?.next_kin_name
-    ) || null;
+  const customerName = cleanString(
+    req.body?.Insured_Name ||
+    req.body?.full_name ||
+    req.body?.next_kin_name
+  ) || null;
 
-  const providerRequestId =
-    generateRequestId();
+  const providerRequestId = generateRequestId();
 
-  // ----------------------------------------------------------
   // STEP 1: ATOMIC WALLET DEBIT + PENDING RECORDS
-  // ----------------------------------------------------------
 
   const client = await pool.connect();
 
-  let account;
   let billPaymentId;
 
   try {
@@ -979,26 +883,18 @@ const purchase = async (req, res) => {
       return res.status(404).json({
         success: false,
         code: 'ACTIVE_ACCOUNT_NOT_FOUND',
-        message:
-          'Active NGN wallet account not found.',
+        message: 'Active NGN wallet account not found.',
       });
     }
 
-    account = accountResult.rows[0];
+    const account = accountResult.rows[0];
 
-    const balance = Number(account.balance);
+    const balanceBefore = String(account.balance);
 
-    if (!Number.isFinite(balance)) {
-      await client.query('ROLLBACK');
-
-      return res.status(500).json({
-        success: false,
-        message:
-          'Unable to read wallet balance.',
-      });
-    }
-
-    if (balance < amount) {
+    if (
+      !Number.isFinite(Number(balanceBefore)) ||
+      Number(balanceBefore) < amount
+    ) {
       await client.query('ROLLBACK');
 
       return res.status(400).json({
@@ -1008,8 +904,27 @@ const purchase = async (req, res) => {
       });
     }
 
-    const balanceBefore = balance;
-    const balanceAfter = balance - amount;
+    // PostgreSQL performs the debit using NUMERIC arithmetic.
+    const debitResult = await client.query(
+      `
+      UPDATE accounts
+      SET
+        balance = balance - $1::numeric,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+        AND balance >= $1::numeric
+      RETURNING balance
+      `,
+      [amount, account.id]
+    );
+
+    if (debitResult.rowCount !== 1) {
+      throw new Error('Wallet debit could not be completed.');
+    }
+
+    const balanceAfter = String(
+      debitResult.rows[0].balance
+    );
 
     const paymentResult = await client.query(
       `
@@ -1033,7 +948,7 @@ const purchase = async (req, res) => {
         $2,
         $3,
         $4,
-        $5,
+        $5::numeric,
         'NGN',
         $6,
         $7,
@@ -1052,22 +967,7 @@ const purchase = async (req, res) => {
       ]
     );
 
-    billPaymentId =
-      paymentResult.rows[0].id;
-
-    await client.query(
-      `
-      UPDATE accounts
-      SET
-        balance = $1,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = $2
-      `,
-      [
-        balanceAfter,
-        account.id,
-      ]
-    );
+    billPaymentId = paymentResult.rows[0].id;
 
     await client.query(
       `
@@ -1085,13 +985,13 @@ const purchase = async (req, res) => {
       VALUES (
         $1,
         'insurance_payment',
-        $2,
+        $2::numeric,
         'NGN',
         $3,
         $4,
         'pending',
-        $5,
-        $6
+        $5::numeric,
+        $6::numeric
       )
       `,
       [
@@ -1118,16 +1018,13 @@ const purchase = async (req, res) => {
     return res.status(500).json({
       success: false,
       code: 'INSURANCE_WALLET_TRANSACTION_FAILED',
-      message:
-        'Unable to start the insurance payment.',
+      message: 'Unable to start the insurance payment.',
     });
   } finally {
     client.release();
   }
 
-  // ----------------------------------------------------------
-  // STEP 2: SEND PURCHASE TO VTpass
-  // ----------------------------------------------------------
+  // STEP 2: SEND PURCHASE TO VTPASS
 
   let providerResult;
 
@@ -1143,8 +1040,7 @@ const purchase = async (req, res) => {
 
     delete vtpassPayload.transaction_pin;
 
-    providerResult =
-      await purchaseInsurance(vtpassPayload);
+    providerResult = await purchaseInsurance(vtpassPayload);
   } catch (error) {
     console.error(
       'VTpass insurance purchase error:',
@@ -1152,7 +1048,6 @@ const purchase = async (req, res) => {
     );
 
     // A timeout does not prove the provider failed.
-    // Keep the debit pending for requery.
     return res.status(202).json({
       success: true,
       status: 'pending',
@@ -1163,58 +1058,43 @@ const purchase = async (req, res) => {
     });
   }
 
-  const actualProviderRequestId =
-    getProviderRequestId(
-      providerResult,
-      providerRequestId
-    );
+  const actualProviderRequestId = getProviderRequestId(
+    providerResult,
+    providerRequestId
+  );
 
-  const providerReference =
-    getProviderReference(
-      providerResult,
-      actualProviderRequestId
-    );
+  const providerReference = getProviderReference(
+    providerResult,
+    actualProviderRequestId
+  );
 
-  const providerMessage =
-    getProviderMessage(providerResult);
-
-  const purchasedCode =
-    extractPurchasedCode(providerResult);
-
-  const certificateUrl =
-    extractCertificateUrl(providerResult);
+  const providerMessage = getProviderMessage(providerResult);
+  const purchasedCode = extractPurchasedCode(providerResult);
+  const certificateUrl = extractCertificateUrl(providerResult);
 
   const providerResponseToStore =
     getProviderResponseToStore(providerResult);
 
-  console.log(
-    'ZENIMONIES INSURANCE PROVIDER RESULT:',
-    {
-      generatedRequestId: providerRequestId,
-      providerRequestId: actualProviderRequestId,
-      providerReference,
-      status: providerResult?.status,
-      responseCode: providerResult?.responseCode,
-      serviceID,
-    }
-  );
+  console.log('ZENIMONIES INSURANCE PROVIDER RESULT:', {
+    generatedRequestId: providerRequestId,
+    providerRequestId: actualProviderRequestId,
+    providerReference,
+    status: providerResult?.status,
+    responseCode: providerResult?.responseCode,
+    serviceID,
+  });
 
-  // ----------------------------------------------------------
   // STEP 3: PROVIDER SUCCESS
-  // ----------------------------------------------------------
 
   if (providerResult?.status === 'successful') {
     try {
-      const completion =
-        await completeInsurancePayment({
-          paymentId: billPaymentId,
-          reference,
-          providerRequestId:
-            actualProviderRequestId,
-          providerReference,
-          providerResponse:
-            providerResponseToStore,
-        });
+      const completion = await completeInsurancePayment({
+        paymentId: billPaymentId,
+        reference,
+        providerRequestId: actualProviderRequestId,
+        providerReference,
+        providerResponse: providerResponseToStore,
+      });
 
       return res.status(200).json({
         success: true,
@@ -1226,23 +1106,21 @@ const purchase = async (req, res) => {
         serviceName,
         variationCode,
         amount,
-        transaction_id:
-          providerResult.transactionId || null,
+        transaction_id: providerResult.transactionId || null,
         purchased_code: purchasedCode,
         certificate_url: certificateUrl,
         data: providerResult.content || null,
-        message:
-          completion.alreadyFinalized
-            ? 'Insurance payment has already been finalized.'
-            : 'Insurance payment successful.',
+        message: completion.alreadyFinalized
+          ? 'Insurance payment has already been finalized.'
+          : 'Insurance payment successful.',
       });
     } catch (error) {
-      // Provider success must never trigger an automatic refund.
       console.error(
         'Insurance completion update error:',
         error?.message || 'Unknown error'
       );
 
+      // Provider success must never trigger an automatic refund.
       return res.status(202).json({
         success: true,
         status: 'pending',
@@ -1254,9 +1132,7 @@ const purchase = async (req, res) => {
     }
   }
 
-  // ----------------------------------------------------------
   // STEP 4: PROVIDER PENDING
-  // ----------------------------------------------------------
 
   if (providerResult?.status === 'pending') {
     try {
@@ -1296,31 +1172,25 @@ const purchase = async (req, res) => {
     });
   }
 
-  // ----------------------------------------------------------
   // STEP 5: CONFIRMED PROVIDER FAILURE
-  // ----------------------------------------------------------
 
   try {
-    const refundResult =
-      await refundInsurancePayment({
-        paymentId: billPaymentId,
-        providerRequestId:
-          actualProviderRequestId,
-        providerReference,
-        providerResponse:
-          providerResponseToStore,
-        failureReason:
-          providerMessage ||
-          'VTpass rejected the insurance payment.',
-      });
+    const refundResult = await refundInsurancePayment({
+      paymentId: billPaymentId,
+      providerRequestId: actualProviderRequestId,
+      providerReference,
+      providerResponse: providerResponseToStore,
+      failureReason:
+        providerMessage ||
+        'VTpass rejected the insurance payment.',
+    });
 
     if (refundResult.alreadyFinalized) {
       return res.status(200).json({
         success: true,
         status: refundResult.status,
         reference,
-        message:
-          'This insurance payment has already been finalized.',
+        message: 'This insurance payment has already been finalized.',
       });
     }
 
@@ -1364,13 +1234,7 @@ const purchase = async (req, res) => {
 
 // ============================================================
 // REQUERY INSURANCE PAYMENT
-//
 // POST /api/insurance/requery
-//
-// Accepts:
-// - request_id
-// - requestId
-// - ZENIMONIES transaction reference
 // ============================================================
 
 const requery = async (req, res) => {
@@ -1384,8 +1248,7 @@ const requery = async (req, res) => {
   }
 
   const suppliedRequestId = cleanString(
-    req.body?.request_id ||
-    req.body?.requestId
+    req.body?.request_id || req.body?.requestId
   );
 
   const suppliedReference = cleanString(
@@ -1394,10 +1257,7 @@ const requery = async (req, res) => {
     req.body?.transactionReference
   );
 
-  if (
-    !suppliedRequestId &&
-    !suppliedReference
-  ) {
+  if (!suppliedRequestId && !suppliedReference) {
     return res.status(400).json({
       success: false,
       code: 'REQUEST_OR_REFERENCE_REQUIRED',
@@ -1407,10 +1267,6 @@ const requery = async (req, res) => {
   }
 
   try {
-    // --------------------------------------------------------
-    // FIND CUSTOMER PAYMENT
-    // --------------------------------------------------------
-
     const paymentResult = await pool.query(
       `
       SELECT
@@ -1444,26 +1300,20 @@ const requery = async (req, res) => {
         )
       LIMIT 1
       `,
-      [
-        userId,
-        suppliedRequestId,
-        suppliedReference,
-      ]
+      [userId, suppliedRequestId, suppliedReference]
     );
 
     if (paymentResult.rows.length === 0) {
       return res.status(404).json({
         success: false,
         code: 'INSURANCE_PAYMENT_NOT_FOUND',
-        message:
-          'Insurance payment could not be found.',
+        message: 'Insurance payment could not be found.',
       });
     }
 
     const payment = paymentResult.rows[0];
 
-    const serviceID =
-      getInsuranceServiceIdFromPayment(payment);
+    const serviceID = getInsuranceServiceIdFromPayment(payment);
 
     if (!serviceID) {
       return res.status(400).json({
@@ -1492,20 +1342,14 @@ const requery = async (req, res) => {
       });
     }
 
-    // --------------------------------------------------------
     // ALREADY COMPLETED
-    // --------------------------------------------------------
 
     if (payment.status === 'completed') {
-      let storedProviderResponse =
-        payment.provider_response;
+      let storedProviderResponse = payment.provider_response;
 
-      if (
-        typeof storedProviderResponse === 'string'
-      ) {
+      if (typeof storedProviderResponse === 'string') {
         try {
-          storedProviderResponse =
-            JSON.parse(storedProviderResponse);
+          storedProviderResponse = JSON.parse(storedProviderResponse);
         } catch {
           storedProviderResponse = null;
         }
@@ -1528,22 +1372,18 @@ const requery = async (req, res) => {
         status: 'completed',
         requestId,
         reference: payment.reference,
-        providerReference:
-          payment.provider_reference || requestId,
+        providerReference: payment.provider_reference || requestId,
         certificate_url: storedCertificateUrl,
         data: {
           certificate_url: storedCertificateUrl,
         },
-        message:
-          storedCertificateUrl
-            ? 'Insurance payment completed and certificate available.'
-            : 'This insurance payment has already been completed.',
+        message: storedCertificateUrl
+          ? 'Insurance payment completed and certificate available.'
+          : 'This insurance payment has already been completed.',
       });
     }
 
-    // --------------------------------------------------------
     // ALREADY FAILED
-    // --------------------------------------------------------
 
     if (payment.status === 'failed') {
       return res.status(200).json({
@@ -1551,56 +1391,38 @@ const requery = async (req, res) => {
         status: 'failed',
         requestId,
         reference: payment.reference,
-        providerReference:
-          payment.provider_reference || requestId,
+        providerReference: payment.provider_reference || requestId,
         message:
           'This insurance payment has already been finalized as failed.',
       });
     }
 
-    // --------------------------------------------------------
-    // REQUERY LOG
-    // --------------------------------------------------------
+    console.log('ZENIMONIES INSURANCE REQUERY:', {
+      reference: payment.reference,
+      requestId,
+      serviceID,
+    });
 
-    console.log(
-      'ZENIMONIES INSURANCE REQUERY:',
-      {
-        reference: payment.reference,
-        requestId,
-        serviceID,
-      }
+    // Use the same authentication method as the original purchase.
+
+    const providerResult = await requeryInsurance(
+      requestId,
+      serviceID
     );
-
-    // --------------------------------------------------------
-    // REQUERY WITH THE ORIGINAL SERVICE AUTHENTICATION
-    // --------------------------------------------------------
-
-    const providerResult =
-      await requeryInsurance(
-        requestId,
-        serviceID
-      );
 
     const providerReference =
       providerResult?.transactionId ||
       providerResult?.requestId ||
       requestId;
 
-    const providerMessage =
-      getProviderMessage(providerResult);
-
-    const purchasedCode =
-      extractPurchasedCode(providerResult);
-
-    const certificateUrl =
-      extractCertificateUrl(providerResult);
+    const providerMessage = getProviderMessage(providerResult);
+    const purchasedCode = extractPurchasedCode(providerResult);
+    const certificateUrl = extractCertificateUrl(providerResult);
 
     const providerResponseToStore =
       getProviderResponseToStore(providerResult);
 
-    // --------------------------------------------------------
     // STILL PENDING
-    // --------------------------------------------------------
 
     if (providerResult?.status === 'pending') {
       await pool.query(
@@ -1633,20 +1455,16 @@ const requery = async (req, res) => {
       });
     }
 
-    // --------------------------------------------------------
     // SUCCESSFUL
-    // --------------------------------------------------------
 
     if (providerResult?.status === 'successful') {
-      const completion =
-        await completeInsurancePayment({
-          paymentId: payment.id,
-          reference: payment.reference,
-          providerRequestId: requestId,
-          providerReference,
-          providerResponse:
-            providerResponseToStore,
-        });
+      const completion = await completeInsurancePayment({
+        paymentId: payment.id,
+        reference: payment.reference,
+        providerRequestId: requestId,
+        providerReference,
+        providerResponse: providerResponseToStore,
+      });
 
       return res.status(200).json({
         success: true,
@@ -1656,28 +1474,23 @@ const requery = async (req, res) => {
         providerReference,
         purchased_code: purchasedCode,
         certificate_url: certificateUrl,
-        message:
-          completion.alreadyFinalized
-            ? 'This insurance payment has already been finalized.'
-            : 'Insurance payment completed successfully.',
+        message: completion.alreadyFinalized
+          ? 'This insurance payment has already been finalized.'
+          : 'Insurance payment completed successfully.',
       });
     }
 
-    // --------------------------------------------------------
     // CONFIRMED FAILURE
-    // --------------------------------------------------------
 
-    const refundResult =
-      await refundInsurancePayment({
-        paymentId: payment.id,
-        providerRequestId: requestId,
-        providerReference,
-        providerResponse:
-          providerResponseToStore,
-        failureReason:
-          providerMessage ||
-          'VTpass rejected the insurance payment.',
-      });
+    const refundResult = await refundInsurancePayment({
+      paymentId: payment.id,
+      providerRequestId: requestId,
+      providerReference,
+      providerResponse: providerResponseToStore,
+      failureReason:
+        providerMessage ||
+        'VTpass rejected the insurance payment.',
+    });
 
     if (refundResult.alreadyFinalized) {
       return res.status(200).json({
@@ -1685,8 +1498,7 @@ const requery = async (req, res) => {
         status: refundResult.status,
         requestId,
         reference: payment.reference,
-        message:
-          'This insurance payment has already been finalized.',
+        message: 'This insurance payment has already been finalized.',
       });
     }
 
