@@ -67,10 +67,8 @@ const getProviderStatus = (result) => {
     return 'completed';
   }
 
-  // Do not refund uncertain or unrecognized responses.
-  // A provider-specific failure code must be confirmed before
-  // adding it to a final-failure list.
-
+  // Unknown and unconfirmed responses remain processing.
+  // Do not refund without a confirmed provider failure.
   return 'processing';
 };
 
@@ -96,11 +94,10 @@ const getProviderReference = (result) => {
   );
 };
 
-const getSmileAccounts = (result) => {
-  return Array.isArray(result?.accounts)
+const getSmileAccounts = (result) =>
+  Array.isArray(result?.accounts)
     ? result.accounts
     : [];
-};
 
 // ============================================================
 // VERIFY SMILE EMAIL
@@ -121,7 +118,10 @@ const verifySmileCustomer = async (req, res) => {
     .trim()
     .toLowerCase();
 
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (
+    !email ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
     return res.status(400).json({
       success: false,
       message: 'Enter a valid Smile registered email address.',
@@ -132,23 +132,14 @@ const verifySmileCustomer = async (req, res) => {
     const result = await verifySmileEmail(email);
     const accounts = getSmileAccounts(result);
 
-    if (accounts.length === 0) {
-      return res.status(200).json({
-        success: true,
-        provider: 'SMILE',
-        email,
-        accounts: [],
-        message:
-          'Smile email verified, but no subscription accounts were returned.',
-      });
-    }
-
     return res.status(200).json({
       success: true,
       provider: 'SMILE',
       email,
       accounts,
-      message: 'Smile account verified successfully.',
+      message: accounts.length > 0
+        ? 'Smile account verified successfully.'
+        : 'No Smile subscription accounts were returned.',
     });
   } catch (error) {
     console.error(
@@ -159,7 +150,6 @@ const verifySmileCustomer = async (req, res) => {
     return res.status(502).json({
       success: false,
       message:
-        error.message ||
         'Unable to verify Smile customer at the moment.',
     });
   }
@@ -192,7 +182,7 @@ const getInternetSubscriptionPlans = async (req, res) => {
   }
 
   try {
-    // The service returns an array, not { plans: [...] }.
+    // Service returns an array of plans.
     const plans = await getInternetPlans(provider);
 
     return res.status(200).json({
@@ -268,8 +258,10 @@ const saveInternetProviderResponse = async ({
       `
       UPDATE transactions
       SET status = $1
-      WHERE reference = $2
+      WHERE
+        reference = $2
         AND type = 'internet_payment'
+        AND status = 'processing'
       `,
       [status, reference]
     );
@@ -337,9 +329,10 @@ const refundInternetPayment = async ({
 
     const existingRefund = await client.query(
       `
-      SELECT id
+      SELECT id, status
       FROM transactions
-      WHERE reference = $1
+      WHERE
+        reference = $1
         AND type = 'internet_refund'
       LIMIT 1
       `,
@@ -348,7 +341,7 @@ const refundInternetPayment = async ({
 
     if (existingRefund.rows.length > 0) {
       throw new Error(
-        'Existing refund found. Manual reconciliation is required.'
+        'An Internet refund record already exists. Manual reconciliation is required.'
       );
     }
 
@@ -432,8 +425,10 @@ const refundInternetPayment = async ({
       `
       UPDATE transactions
       SET status = 'failed'
-      WHERE reference = $1
+      WHERE
+        reference = $1
         AND type = 'internet_payment'
+        AND status = 'processing'
       `,
       [reference]
     );
@@ -495,6 +490,7 @@ const purchaseInternetSubscription = async (req, res) => {
   }
 
   const customerId = String(customer_id || '').trim();
+
   const normalizedEmail = String(email || '')
     .trim()
     .toLowerCase();
@@ -543,8 +539,6 @@ const purchaseInternetSubscription = async (req, res) => {
     }
 
     try {
-      // Reverify against VTPass on the server.
-      // Never trust an AccountId supplied by the mobile app alone.
       const verification = await verifySmileEmail(normalizedEmail);
       const accounts = getSmileAccounts(verification);
 
@@ -575,7 +569,7 @@ const purchaseInternetSubscription = async (req, res) => {
   }
 
   // ----------------------------------------------------------
-  // STEP 2 — VALIDATE SPECTRANET ACCOUNT NUMBER
+  // STEP 2 — VALIDATE SPECTRANET ACCOUNT
   // ----------------------------------------------------------
 
   if (normalizedProvider === 'spectranet') {
@@ -678,9 +672,7 @@ const purchaseInternetSubscription = async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // Serialize Internet payment creation for this user.
-    // This also lets us check for a recent identical pending
-    // payment before creating another debit.
+    // Serialize payment creation for this customer.
     await client.query(
       `
       SELECT pg_advisory_xact_lock(hashtext($1))
@@ -718,9 +710,7 @@ const purchaseInternetSubscription = async (req, res) => {
 
     const account = accountResult.rows[0];
 
-    // Conservative duplicate protection:
-    // do not create another identical payment while a matching
-    // payment is still processing.
+    // Prevent a second identical payment while the first is pending.
     const duplicateResult = await client.query(
       `
       SELECT
@@ -733,7 +723,7 @@ const purchaseInternetSubscription = async (req, res) => {
         AND LOWER(biller_name) = LOWER($2)
         AND customer_reference = $3
         AND amount = $4
-        AND status = 'processing'
+        AND status IN ('processing', 'pending')
         AND created_at > CURRENT_TIMESTAMP - INTERVAL '10 minutes'
       ORDER BY created_at DESC
       LIMIT 1
@@ -942,8 +932,8 @@ const purchaseInternetSubscription = async (req, res) => {
       requestId: providerRequestId,
     });
   } catch (error) {
-    // Do not refund on a timeout or uncertain provider response.
-    // The transaction stays processing for requery.
+    // An uncertain response must remain processing.
+    // Never refund merely because of a timeout or network error.
 
     console.error(
       'VTPass Internet purchase uncertain:',
@@ -967,7 +957,7 @@ const purchaseInternetSubscription = async (req, res) => {
   }
 
   // ----------------------------------------------------------
-  // STEP 7 — HANDLE VTPASS RESPONSE
+  // STEP 7 — HANDLE PROVIDER RESPONSE
   // ----------------------------------------------------------
 
   const providerStatus = getProviderStatus(purchaseResult);
@@ -1021,10 +1011,7 @@ const purchaseInternetSubscription = async (req, res) => {
     });
   }
 
-  // ----------------------------------------------------------
-  // STEP 8 — PENDING OR UNKNOWN RESPONSE
-  // ----------------------------------------------------------
-
+  // Unknown and pending results remain processing.
   try {
     await saveInternetProviderResponse({
       billId,
