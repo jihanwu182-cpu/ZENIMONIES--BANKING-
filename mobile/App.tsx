@@ -92,6 +92,8 @@ type Screen =
   | 'data'
   | 'bills'
   | 'electricity'
+  | 'internet'
+  | 'other-bills'
   | 'tv'
   | 'internal-transfer'
   | 'to-bank'
@@ -2915,8 +2917,7 @@ if (
         />
       </SafeAreaView>
     );
-  }
-  // ======================================================
+  }// ======================================================
 // BILLS
 // ======================================================
 
@@ -2927,9 +2928,9 @@ if (screen === 'bills' && session) {
 
       <BillsScreen
         onBack={() => setScreen('home')}
-        onElectricityPress={() =>
-          setScreen('electricity')
-        }
+        onElectricityPress={() => setScreen('electricity')}
+        onInternetPress={() => setScreen('internet')}
+        onOtherBillsPress={() => setScreen('other-bills')}
       />
     </SafeAreaView>
   );
