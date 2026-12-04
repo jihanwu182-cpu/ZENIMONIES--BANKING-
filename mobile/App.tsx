@@ -43,6 +43,7 @@ import AirtimeScreen from './screens/AirtimeScreen';
 import DataScreen from './screens/DataScreen';
 import AddMoneyScreen from './screens/AddMoneyScreen';
 import ElectricityScreen from './screens/ElectricityScreen';
+import InternetScreen from './screens/InternetScreen';
 import TVScreen from './screens/TVScreen';
 import BillsScreen from './screens/BillsScreen';
 import InternalTransferScreen from './screens/InternalTransferScreen';
@@ -2931,6 +2932,35 @@ if (screen === 'bills' && session) {
         onElectricityPress={() => setScreen('electricity')}
         onInternetPress={() => setScreen('internet')}
         onOtherBillsPress={() => setScreen('other-bills')}
+      />
+    </SafeAreaView>
+  );
+}
+  // ====================================================
+// INTERNET SUBSCRIPTIONS
+// ====================================================
+
+if (screen === 'internet' && session) {
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
+
+      <InternetScreen
+        token={session.token}
+        onBack={() => setScreen('bills')}
+        onComplete={() => {
+          void loadDashboardData(
+            session.token,
+            false
+          ).catch((error: any) => {
+            console.warn(
+              'Internet dashboard refresh failed:',
+              error
+            );
+          });
+
+          setScreen('home');
+        }}
       />
     </SafeAreaView>
   );
