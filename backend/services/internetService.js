@@ -1,14 +1,9 @@
 
+
 const crypto = require('crypto');
 
-// ============================================================
-// ZENIMONIES — INTERNET SERVICE
-// VTPASS SMILE AND SPECTRANET INTEGRATION
-// ============================================================
-
 const VTPASS_BASE_URL = (
-  process.env.VTPASS_BASE_URL ||
-  'https://sandbox.vtpass.com'
+  process.env.VTPASS_BASE_URL || 'https://sandbox.vtpass.com'
 ).replace(/\/+$/, '');
 
 const VTPASS_API_KEY = process.env.VTPASS_API_KEY;
@@ -18,115 +13,105 @@ const VTPASS_SECRET_KEY = process.env.VTPASS_SECRET_KEY;
 const REQUEST_TIMEOUT_MS = 30000;
 
 const INTERNET_PROVIDERS = {
-  SMILE: {
+  smile: {
     name: 'Smile',
     serviceID: 'smile-direct',
+    minAmount: 100,
+    maxAmount: 150000,
   },
-  SPECTRANET: {
+  spectranet: {
     name: 'Spectranet',
     serviceID: 'spectranet',
+    minAmount: 1,
+    maxAmount: 100000,
   },
 };
 
-// ============================================================
-// CONFIGURATION VALIDATION
-// ============================================================
-
-const validateVTPassConfig = () => {
-  const missing = [];
-
-  if (!VTPASS_API_KEY) missing.push('VTPASS_API_KEY');
-  if (!VTPASS_PUBLIC_KEY) missing.push('VTPASS_PUBLIC_KEY');
-  if (!VTPASS_SECRET_KEY) missing.push('VTPASS_SECRET_KEY');
-
-  if (missing.length > 0) {
-    const error = new Error(
-      `Missing VTPass configuration: ${missing.join(', ')}`
-    );
-
-    error.code = 'VTPASS_CONFIGURATION_ERROR';
-    throw error;
-  }
-};
-
-// ============================================================
-// PROVIDER NORMALIZATION
-// ============================================================
-
-const normalizeInternetProvider = (provider) => {
-  const normalized = String(provider || '')
+function normalizeInternetProvider(provider) {
+  const value = String(provider || '')
     .trim()
-    .toUpperCase()
-    .replace(/[\s_-]+/g, '');
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
 
-  if (['SMILE', 'SMILEDIRECT'].includes(normalized)) {
-    return 'SMILE';
+  if (['smile', 'smiledirect'].includes(value)) {
+    return 'smile';
   }
 
-  if (['SPECTRANET'].includes(normalized)) {
-    return 'SPECTRANET';
+  if (['spectranet', 'spectranetinternet'].includes(value)) {
+    return 'spectranet';
   }
 
-  throw new Error('Unsupported Internet provider.');
-};
+  throw new Error('Unsupported internet provider.');
+}
 
-const getInternetServiceId = (provider) => {
+function getInternetServiceId(provider) {
   const normalized = normalizeInternetProvider(provider);
-
   return INTERNET_PROVIDERS[normalized].serviceID;
-};
+}
 
-// ============================================================
-// REQUEST ID GENERATOR
-// ============================================================
+function generateInternetRequestId() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
 
-const generateInternetRequestId = () => {
-  const timestamp = new Date()
-    .toLocaleString('en-GB', {
-      timeZone: 'Africa/Lagos',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    })
-    .replace(/\D/g, '');
+  const values = {};
 
-  return (
-    timestamp +
-    crypto.randomBytes(8).toString('hex').toUpperCase()
-  );
-};
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      values[part.type] = part.value;
+    }
+  }
 
-// ============================================================
-// SHARED VTPASS REQUEST
-// ============================================================
+  const timestamp =
+    `${values.year}${values.month}${values.day}` +
+    `${values.hour}${values.minute}${values.second}`;
 
-const vtpassRequest = async (
-  endpoint,
-  payload = null,
-  method = 'POST'
-) => {
-  validateVTPassConfig();
+  const randomPart = crypto.randomBytes(4).toString('hex');
 
-  const normalizedMethod = method.toUpperCase();
+  return `${timestamp}${randomPart}`;
+}
+
+function validateVtpassConfig(method = 'POST') {
+  if (!VTPASS_API_KEY) {
+    throw new Error('VTPASS_API_KEY is missing from environment variables.');
+  }
+
+  if (method.toUpperCase() === 'GET' && !VTPASS_PUBLIC_KEY) {
+    throw new Error('VTPASS_PUBLIC_KEY is missing from environment variables.');
+  }
+
+  if (method.toUpperCase() !== 'GET' && !VTPASS_SECRET_KEY) {
+    throw new Error('VTPASS_SECRET_KEY is missing from environment variables.');
+  }
+}
+
+async function vtpassRequest(endpoint, payload = {}, method = 'POST') {
+  const requestMethod = method.toUpperCase();
+
+  validateVtpassConfig(requestMethod);
 
   const headers = {
-    'api-key': VTPASS_API_KEY,
     Accept: 'application/json',
-    'Content-Type': 'application/json',
+    'api-key': VTPASS_API_KEY,
   };
 
-  if (normalizedMethod === 'GET') {
+  if (requestMethod === 'GET') {
     headers['public-key'] = VTPASS_PUBLIC_KEY;
   } else {
     headers['secret-key'] = VTPASS_SECRET_KEY;
+    headers['Content-Type'] = 'application/json';
   }
 
-  const controller = new AbortController();
+  const url = `${VTPASS_BASE_URL}/api/${endpoint}`;
 
+  const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
     REQUEST_TIMEOUT_MS
@@ -134,54 +119,45 @@ const vtpassRequest = async (
 
   try {
     const options = {
-      method: normalizedMethod,
+      method: requestMethod,
       headers,
       signal: controller.signal,
     };
 
-    if (
-      payload &&
-      normalizedMethod !== 'GET'
-    ) {
+    if (requestMethod !== 'GET') {
       options.body = JSON.stringify(payload);
     }
 
-    const response = await fetch(
-      `${VTPASS_BASE_URL}/api/${endpoint}`,
-      options
-    );
+    const response = await fetch(url, options);
 
     const responseText = await response.text();
 
-    let result;
+    let data;
 
     try {
-      result = responseText
-        ? JSON.parse(responseText)
-        : {};
-    } catch (_) {
-      throw new Error(
-        'VTPass returned an invalid JSON response.'
-      );
+      data = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      throw new Error('VTPass returned an invalid JSON response.');
     }
 
     if (!response.ok) {
       const error = new Error(
-        result?.response_description ||
-        result?.message ||
+        data.response_description ||
+        data.message ||
         `VTPass request failed with HTTP ${response.status}.`
       );
 
-      error.httpStatus = response.status;
-      error.providerResponse = result;
+      error.statusCode = response.status;
+      error.providerResponse = data;
+
       throw error;
     }
 
-    return result;
+    return data;
   } catch (error) {
     if (error.name === 'AbortError') {
       const timeoutError = new Error(
-        'VTPass request timed out.'
+        'VTPass request timed out. Transaction status must be checked before retrying.'
       );
 
       timeoutError.code = 'VTPASS_TIMEOUT';
@@ -192,296 +168,284 @@ const vtpassRequest = async (
   } finally {
     clearTimeout(timeout);
   }
-};
+}
 
-// ============================================================
-// RESPONSE HELPERS
-// ============================================================
-
-const getResponseTransactions = (result) =>
-  result?.content?.transactions ||
-  result?.rawResponse?.content?.transactions ||
-  {};
-
-const getResponseCode = (result) =>
-  String(
-    result?.code ||
-    result?.response_code ||
+function getProviderCode(response) {
+  return String(
+    response?.code ??
+    response?.responseCode ??
+    response?.content?.transactions?.responseCode ??
     ''
   ).trim();
+}
 
-const getResponseMessage = (result) =>
-  result?.response_description ||
-  result?.responseDescription ||
-  result?.message ||
-  result?.content?.transactions?.response_description ||
-  null;
+function getProviderTransactionStatus(response) {
+  return String(
+    response?.content?.transactions?.status ??
+    response?.content?.transactions?.transactionStatus ??
+    response?.status ??
+    ''
+  ).trim().toLowerCase();
+}
 
-// ============================================================
-// VERIFY SMILE CUSTOMER EMAIL
-//
-// VTPASS ENDPOINT:
-// POST /api/merchant-verify/smile/email
-// ============================================================
+function isProviderSuccessful(response) {
+  return (
+    getProviderCode(response) === '000' &&
+    getProviderTransactionStatus(response) === 'delivered'
+  );
+}
 
-const verifySmileEmail = async ({ email }) => {
-  const normalizedEmail = String(email || '')
-    .trim()
-    .toLowerCase();
+function normalizePlan(variation) {
+  const amount = Number(
+    variation.variation_amount ??
+    variation.amount ??
+    0
+  );
+
+  return {
+    variation_code: String(variation.variation_code || ''),
+    name: String(
+      variation.name ||
+      variation.variation_name ||
+      variation.variation_code ||
+      ''
+    ),
+    variation_amount: amount,
+    fixedPrice:
+      variation.fixedPrice === true ||
+      variation.fixedPrice === 'true',
+  };
+}
+
+/**
+ * Verify a Smile email address.
+ * The returned AccountId is required for a Smile purchase.
+ */
+async function verifySmileEmail(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
 
   if (
+    !normalizedEmail ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
   ) {
-    throw new Error('A valid Smile account email is required.');
+    throw new Error('Enter a valid Smile registered email address.');
   }
 
-  const serviceID = getInternetServiceId('SMILE');
-
-  const result = await vtpassRequest(
+  const response = await vtpassRequest(
     'merchant-verify/smile/email',
     {
       billersCode: normalizedEmail,
-      serviceID,
+      serviceID: INTERNET_PROVIDERS.smile.serviceID,
     },
     'POST'
   );
 
-  const code = getResponseCode(result);
-
-  if (!['000', '020'].includes(code)) {
+  if (getProviderCode(response) !== '000') {
     const error = new Error(
-      getResponseMessage(result) ||
-      'Smile account verification failed.'
+      response.response_description ||
+      response.message ||
+      'Smile email verification failed.'
     );
 
-    error.providerResponse = result;
+    error.providerResponse = response;
     throw error;
   }
 
-  const content = result?.content || {};
+  const content = response.content || {};
+  const accountList = content.AccountList?.Account;
 
-  const accounts = (
-    content?.AccountList?.Account ||
-    []
-  );
+  let accounts = [];
 
-  const accountList = Array.isArray(accounts)
-    ? accounts
-    : accounts
-      ? [accounts]
-      : [];
+  if (Array.isArray(accountList)) {
+    accounts = accountList;
+  } else if (accountList) {
+    accounts = [accountList];
+  }
+
+  const normalizedAccounts = accounts
+    .map((account) => ({
+      accountId: String(account.AccountId || '').trim(),
+      friendlyName: String(account.FriendlyName || '').trim(),
+    }))
+    .filter((account) => account.accountId);
+
+  if (normalizedAccounts.length === 0) {
+    throw new Error(
+      'Smile verification returned no usable account IDs.'
+    );
+  }
 
   return {
-    success: true,
-    provider: 'SMILE',
-    email: normalizedEmail,
-    customerName:
-      content?.Customer_Name ||
-      content?.customer_name ||
-      null,
-    accounts: accountList.map((account) => ({
-      accountId: String(
-        account?.AccountId || ''
-      ).trim(),
-      friendlyName:
-        account?.FriendlyName || null,
-    })).filter((account) => account.accountId),
-    rawResponse: result,
+    ...response,
+    accounts: normalizedAccounts,
   };
-};
+}
 
-// ============================================================
-// GET INTERNET SUBSCRIPTION PLANS
-//
-// VTPASS ENDPOINT:
-// GET /api/service-variations?serviceID=...
-// ============================================================
+/**
+ * Retrieve available plans for Smile or Spectranet.
+ */
+async function getInternetPlans(provider) {
+  const normalizedProvider = normalizeInternetProvider(provider);
+  const serviceID = getInternetServiceId(normalizedProvider);
 
-const getInternetPlans = async ({ provider }) => {
-  const normalizedProvider =
-    normalizeInternetProvider(provider);
-
-  const serviceID =
-    getInternetServiceId(normalizedProvider);
-
-  const result = await vtpassRequest(
+  const response = await vtpassRequest(
     `service-variations?serviceID=${encodeURIComponent(serviceID)}`,
-    null,
+    {},
     'GET'
   );
 
-  const variations =
-    result?.content?.variations ||
-    result?.variations ||
-    [];
+  const variations = response.content?.variations;
 
   if (!Array.isArray(variations)) {
     throw new Error(
-      'VTPass returned an invalid subscription plan list.'
+      `${INTERNET_PROVIDERS[normalizedProvider].name} plans are currently unavailable.`
     );
   }
 
-  const plans = variations.map((variation) => ({
-    variationCode: String(
-      variation?.variation_code || ''
-    ).trim(),
+  const plans = variations
+    .map(normalizePlan)
+    .filter(
+      (plan) =>
+        plan.variation_code &&
+        Number.isFinite(plan.variation_amount) &&
+        plan.variation_amount > 0
+    );
 
-    name:
-      variation?.name ||
-      variation?.variation_name ||
-      'Internet subscription',
+  return plans;
+}
 
-    amount: Number(
-      variation?.variation_amount
-    ),
-
-    fixedPrice:
-      variation?.fixedPrice === 'Yes' ||
-      variation?.fixedPrice === true,
-  })).filter((plan) => (
-    plan.variationCode &&
-    Number.isFinite(plan.amount) &&
-    plan.amount > 0
-  ));
-
-  return {
-    success: true,
-    provider: normalizedProvider,
-    serviceID,
-    plans,
-    rawResponse: result,
-  };
-};
-
-// ============================================================
-// PURCHASE INTERNET SUBSCRIPTION
-//
-// VTPASS ENDPOINT:
-// POST /api/pay
-// ============================================================
-
-const purchaseInternet = async ({
+function validateInternetPurchase({
   provider,
   customerId,
-  email,
   variationCode,
   amount,
   phone,
-  requestId,
-}) => {
-  const normalizedProvider =
-    normalizeInternetProvider(provider);
+}) {
+  const normalizedProvider = normalizeInternetProvider(provider);
+  const providerConfig = INTERNET_PROVIDERS[normalizedProvider];
 
-  const serviceID =
-    getInternetServiceId(normalizedProvider);
-
-  const normalizedCustomerId = String(
-    customerId || ''
-  ).trim();
-
-  const normalizedVariationCode = String(
-    variationCode || ''
-  ).trim();
-
-  const normalizedPhone = String(
-    phone || ''
-  ).replace(/\D/g, '');
-
+  const normalizedCustomerId = String(customerId || '').trim();
+  const normalizedVariationCode = String(variationCode || '').trim();
   const numericAmount = Number(amount);
+  const normalizedPhone = String(phone || '').replace(/\D/g, '');
 
   if (!normalizedCustomerId) {
-    throw new Error(
-      'Internet customer account ID is required.'
-    );
+    throw new Error('Customer account details are required.');
   }
 
   if (!normalizedVariationCode) {
-    throw new Error(
-      'Internet subscription plan is required.'
-    );
+    throw new Error('Please select an internet subscription plan.');
   }
 
   if (
     !Number.isFinite(numericAmount) ||
-    numericAmount <= 0
+    numericAmount < providerConfig.minAmount ||
+    numericAmount > providerConfig.maxAmount
   ) {
-    throw new Error('Invalid Internet subscription amount.');
-  }
-
-  if (!/^0\d{10}$/.test(normalizedPhone)) {
     throw new Error(
-      'A valid Nigerian phone number is required.'
+      `${providerConfig.name} amount must be between ₦${providerConfig.minAmount.toLocaleString('en-NG')} and ₦${providerConfig.maxAmount.toLocaleString('en-NG')}.`
     );
   }
 
-  if (!requestId) {
-    throw new Error(
-      'VTPass request ID is required.'
-    );
+  if (!/^0[789][01]\d{8}$/.test(normalizedPhone)) {
+    throw new Error('Enter a valid 11-digit Nigerian phone number.');
   }
 
-  // Smile uses the verified AccountId.
-  // Spectranet uses the customer identifier supplied
-  // by the customer during the purchase process.
-
-  const payload = {
-    request_id: requestId,
-    serviceID,
-    billersCode: normalizedCustomerId,
-    variation_code: normalizedVariationCode,
+  return {
+    provider: normalizedProvider,
+    serviceID: providerConfig.serviceID,
+    customerId: normalizedCustomerId,
+    variationCode: normalizedVariationCode,
     amount: numericAmount,
     phone: normalizedPhone,
   };
+}
 
-  const result = await vtpassRequest(
-    'pay',
-    payload,
-    'POST'
+/**
+ * Purchase a Smile or Spectranet subscription.
+ *
+ * Smile customerId must be the AccountId returned by
+ * verifySmileEmail().
+ *
+ * Spectranet customerId must be the customer's registered
+ * Spectranet account phone number.
+ */
+async function purchaseInternet({
+  provider,
+  customerId,
+  variationCode,
+  amount,
+  phone,
+}) {
+  const details = validateInternetPurchase({
+    provider,
+    customerId,
+    variationCode,
+    amount,
+    phone,
+  });
+
+  const plans = await getInternetPlans(details.provider);
+
+  const selectedPlan = plans.find(
+    (plan) => plan.variation_code === details.variationCode
   );
 
-  const transactions =
-    getResponseTransactions(result);
+  if (!selectedPlan) {
+    throw new Error('The selected internet plan is no longer available.');
+  }
 
-  return {
-    code: getResponseCode(result),
-    status:
-      result?.content?.transactions?.status ||
-      result?.status ||
-      'pending',
-
-    responseDescription:
-      getResponseMessage(result),
-
-    providerTransactionId:
-      transactions?.transactionId ||
-      transactions?.transaction_id ||
-      null,
-
-    rawResponse: result,
-  };
-};
-
-// ============================================================
-// REQUERY INTERNET TRANSACTION
-//
-// VTPASS ENDPOINT:
-// POST /api/requery
-// ============================================================
-
-const requeryInternetTransaction = async (
-  requestId
-) => {
-  const normalizedRequestId = String(
-    requestId || ''
-  ).trim();
-
-  if (!normalizedRequestId) {
+  if (Number(selectedPlan.variation_amount) !== details.amount) {
     throw new Error(
-      'Original VTPass request ID is required.'
+      'The selected plan amount does not match the current provider price.'
     );
   }
 
-  const result = await vtpassRequest(
+  const requestId = generateInternetRequestId();
+
+  const payload = {
+    request_id: requestId,
+    serviceID: details.serviceID,
+    billersCode: details.customerId,
+    variation_code: details.variationCode,
+    amount: details.amount,
+    phone: details.phone,
+  };
+
+  // Spectranet requires quantity: 1.
+  if (details.provider === 'spectranet') {
+    payload.quantity = 1;
+  }
+
+  const response = await vtpassRequest('pay', payload, 'POST');
+
+  return {
+    provider: details.provider,
+    serviceID: details.serviceID,
+    requestId,
+    customerId: details.customerId,
+    variationCode: details.variationCode,
+    amount: details.amount,
+    phone: details.phone,
+    plan: selectedPlan,
+    response,
+    code: getProviderCode(response),
+    transactionStatus: getProviderTransactionStatus(response),
+    successful: isProviderSuccessful(response),
+  };
+}
+
+/**
+ * Check the status of an existing VTPass request.
+ */
+async function requeryInternetTransaction(requestId) {
+  const normalizedRequestId = String(requestId || '').trim();
+
+  if (!normalizedRequestId) {
+    throw new Error('Internet transaction request ID is required.');
+  }
+
+  const response = await vtpassRequest(
     'requery',
     {
       request_id: normalizedRequestId,
@@ -489,40 +453,26 @@ const requeryInternetTransaction = async (
     'POST'
   );
 
-  const transactions =
-    getResponseTransactions(result);
-
   return {
-    code: getResponseCode(result),
-
-    status:
-      transactions?.status ||
-      result?.status ||
-      'pending',
-
-    responseDescription:
-      getResponseMessage(result),
-
-    providerTransactionId:
-      transactions?.transactionId ||
-      transactions?.transaction_id ||
-      null,
-
-    rawResponse: result,
+    requestId: normalizedRequestId,
+    response,
+    code: getProviderCode(response),
+    transactionStatus: getProviderTransactionStatus(response),
+    successful: isProviderSuccessful(response),
   };
-};
-
-// ============================================================
-// EXPORTS
-// ============================================================
+}
 
 module.exports = {
   INTERNET_PROVIDERS,
   normalizeInternetProvider,
   getInternetServiceId,
   generateInternetRequestId,
+  vtpassRequest,
   verifySmileEmail,
   getInternetPlans,
   purchaseInternet,
   requeryInternetTransaction,
+  getProviderCode,
+  getProviderTransactionStatus,
+  isProviderSuccessful,
 };
