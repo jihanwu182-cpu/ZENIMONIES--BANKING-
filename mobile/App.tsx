@@ -97,6 +97,7 @@ type Screen =
   | 'electricity'
   | 'internet'
   | 'other-bills'
+  | 'education'
   | 'tv'
   | 'internal-transfer'
   | 'to-bank'
