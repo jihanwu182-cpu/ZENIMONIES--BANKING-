@@ -232,43 +232,49 @@ const verifyJamb = async (req, res) => {
       service: 'jamb',
     });
 
-    const providerResponse = result.response;
+const providerResponse = result.response;
 
-    const providerStatus =
-      getEducationProviderStatus(providerResponse);
+const customerName =
+  providerResponse?.content?.Customer_Name ||
+  providerResponse?.content?.customer_name ||
+  null;
 
-    if (providerStatus !== 'completed') {
-      return res.status(
-        providerStatus === 'pending' ? 202 : 400
-      ).json({
-        success: providerStatus === 'pending',
-        status: providerStatus,
-        code: 'JAMB_PROFILE_VERIFICATION_FAILED',
-        profileId,
-        requestId: result.requestId,
-        message:
-          getProviderMessage(providerResponse) ||
-          (
-            providerStatus === 'pending'
-              ? 'JAMB profile verification is being processed.'
-              : 'JAMB Profile ID could not be verified.'
-          ),
-      });
-    }
+// VTpass JAMB verification uses code 000
+// and Customer_Name to indicate successful verification.
+const verificationSuccessful =
+  String(providerResponse?.code || '').trim() === '000' &&
+  Boolean(customerName);
 
-    const customerName =
-      providerResponse?.content?.Customer_Name ||
-      providerResponse?.content?.customer_name ||
-      null;
+if (!verificationSuccessful) {
+  const providerStatus =
+    getEducationProviderStatus(providerResponse);
 
-    return res.status(200).json({
-      success: true,
-      status: 'completed',
-      profileId,
-      customerName,
-      requestId: result.requestId,
-      message: 'JAMB Profile ID verified successfully.',
-    });
+  return res.status(
+    providerStatus === 'pending' ? 202 : 400
+  ).json({
+    success: false,
+    status: providerStatus,
+    code: 'JAMB_PROFILE_VERIFICATION_FAILED',
+    profileId,
+    requestId: result.requestId,
+    message:
+      getProviderMessage(providerResponse) ||
+      (
+        providerStatus === 'pending'
+          ? 'JAMB profile verification is being processed.'
+          : 'JAMB Profile ID could not be verified.'
+      ),
+  });
+}
+
+return res.status(200).json({
+  success: true,
+  status: 'completed',
+  profileId,
+  customerName,
+  requestId: result.requestId,
+  message: 'JAMB Profile ID verified successfully.',
+});
   } catch (error) {
     console.error(
       'JAMB profile verification error:',
