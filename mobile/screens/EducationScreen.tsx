@@ -1,7 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,6 +20,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  Alert,
 } from 'react-native';
 
 type EducationService =
@@ -46,7 +54,8 @@ type PaymentResult = {
   customerName?: string | null;
 };
 
-const API_BASE = 'https://zenimonies-banking.onrender.com/api';
+const API_BASE =
+  'https://zenimonies-banking.onrender.com/api';
 
 const SERVICES: {
   id: EducationService;
@@ -86,7 +95,10 @@ const formatNaira = (value: number) =>
     maximumFractionDigits: 2,
   })}`;
 
-const getErrorMessage = (data: any, fallback: string) =>
+const getErrorMessage = (
+  data: any,
+  fallback: string
+) =>
   data?.message || data?.error || fallback;
 
 const EducationScreen: React.FC<EducationScreenProps> = ({
@@ -96,16 +108,18 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   colors,
   isDark = false,
 }) => {
-  const theme = useMemo(() => {
-    const background =
-      colors?.background || (isDark ? '#101510' : BACKGROUND);
-    const surface = colors?.card || (isDark ? '#1B241C' : WHITE);
-    const text = colors?.text || (isDark ? WHITE : BLACK);
-    const muted = colors?.muted || MUTED;
-    const border = colors?.border || (isDark ? '#303A31' : BORDER);
-
-    return { background, surface, text, muted, border };
-  }, [colors, isDark]);
+  const theme = useMemo(() => ({
+    background:
+      colors?.background || (isDark ? '#101510' : BACKGROUND),
+    surface:
+      colors?.card || (isDark ? '#1B241C' : WHITE),
+    text:
+      colors?.text || (isDark ? WHITE : BLACK),
+    muted:
+      colors?.muted || MUTED,
+    border:
+      colors?.border || (isDark ? '#303A31' : BORDER),
+  }), [colors, isDark]);
 
   const [selectedService, setSelectedService] =
     useState<EducationService>('waec-registration');
@@ -121,41 +135,53 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   const [quantity, setQuantity] = useState('1');
   const [profileId, setProfileId] = useState('');
 
+  // Automatic JAMB verification
   const [verifiedName, setVerifiedName] = useState('');
   const [verifyingJamb, setVerifyingJamb] = useState(false);
   const [jambVerified, setJambVerified] = useState(false);
+  const [verificationMessage, setVerificationMessage] =
+    useState('');
 
+  // Payment PIN
   const [pinModalVisible, setPinModalVisible] = useState(false);
-  const [processingVisible, setProcessingVisible] = useState(false);
-  const [resultModalVisible, setResultModalVisible] = useState(false);
-
   const [transactionPin, setTransactionPin] = useState('');
   const [pinError, setPinError] = useState('');
+
+  // Processing and result
+  const [processingVisible, setProcessingVisible] = useState(false);
+  const [resultModalVisible, setResultModalVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const [result, setResult] = useState<PaymentResult | null>(null);
+  const [result, setResult] =
+    useState<PaymentResult | null>(null);
+
   const [requerying, setRequerying] = useState(false);
 
   const purchaseInProgressRef = useRef(false);
   const requeryInProgressRef = useRef(false);
 
   const isJamb = selectedService === 'jamb';
+
   const isQuantityService =
     selectedService === 'waec' ||
     selectedService === 'waec-registration';
 
   const selectedQuantity = Number(quantity);
+
   const validQuantity =
     Number.isInteger(selectedQuantity) &&
     selectedQuantity >= 1 &&
     selectedQuantity <= 100;
 
   const validPhone = /^0\d{10}$/.test(phone.trim());
-  const validProfileId = profileId.trim().length > 0;
+
+  const validProfileId =
+    /^\d{10}$/.test(profileId.trim());
 
   const estimatedTotal =
     selectedPlan && validQuantity
-      ? selectedPlan.amount * (isQuantityService ? selectedQuantity : 1)
+      ? selectedPlan.amount *
+        (isQuantityService ? selectedQuantity : 1)
       : 0;
 
   const authHeaders = useMemo(
@@ -167,65 +193,175 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     [token]
   );
 
-  const loadPlans = useCallback(async (service: EducationService) => {
-    setLoadingPlans(true);
-    setPlansError('');
-    setPlans([]);
-    setSelectedPlan(null);
+  // ==========================================================
+  // LOAD EDUCATION PLANS
+  // ==========================================================
 
-    try {
-      const response = await fetch(
-        `${API_BASE}/education/plans?service=${encodeURIComponent(service)}`,
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+  const loadPlans = useCallback(
+    async (service: EducationService) => {
+      setLoadingPlans(true);
+      setPlansError('');
+      setPlans([]);
+      setSelectedPlan(null);
 
-      const data = await response.json();
-
-      if (!response.ok || !data?.success) {
-        throw new Error(
-          getErrorMessage(data, 'Unable to load education plans.')
+      try {
+        const response = await fetch(
+          `${API_BASE}/education/plans?service=${encodeURIComponent(service)}`,
+          {
+            method: 'GET',
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
-      }
 
-      const receivedPlans = Array.isArray(data?.plans)
-        ? data.plans
-            .filter(
-              (plan: any) =>
-                plan?.variation_code &&
-                Number.isFinite(Number(plan?.amount)) &&
-                Number(plan.amount) > 0
+        const data = await response.json();
+
+        if (!response.ok || !data?.success) {
+          throw new Error(
+            getErrorMessage(
+              data,
+              'Unable to load education plans.'
             )
-            .map((plan: any) => ({
-              variation_code: String(plan.variation_code),
-              name: String(plan.name || 'Education Plan'),
-              amount: Number(plan.amount),
-              fixedPrice: plan.fixedPrice ?? null,
-            }))
-        : [];
+          );
+        }
 
-      setPlans(receivedPlans);
+        const receivedPlans = Array.isArray(data?.plans)
+          ? data.plans
+              .filter(
+                (plan: any) =>
+                  plan?.variation_code &&
+                  Number.isFinite(Number(plan?.amount)) &&
+                  Number(plan.amount) > 0
+              )
+              .map((plan: any) => ({
+                variation_code: String(plan.variation_code),
+                name: String(plan.name || 'Education Plan'),
+                amount: Number(plan.amount),
+                fixedPrice: plan.fixedPrice ?? null,
+              }))
+          : [];
 
-      if (receivedPlans.length === 0) {
-        setPlansError('No plans are currently available for this service.');
+        setPlans(receivedPlans);
+
+        if (receivedPlans.length === 0) {
+          setPlansError(
+            'No plans are currently available for this service.'
+          );
+        }
+      } catch (error: any) {
+        setPlansError(
+          error?.message ||
+          'Unable to load education plans. Please try again.'
+        );
+      } finally {
+        setLoadingPlans(false);
       }
-    } catch (error: any) {
-      setPlansError(
-        error?.message || 'Unable to load education plans. Please try again.'
-      );
-    } finally {
-      setLoadingPlans(false);
-    }
-  }, [token]);
+    },
+    [token]
+  );
 
   useEffect(() => {
     loadPlans(selectedService);
   }, [selectedService, loadPlans]);
+
+  // ==========================================================
+  // AUTOMATIC JAMB PROFILE VERIFICATION
+  // ==========================================================
+
+  useEffect(() => {
+    if (
+      selectedService !== 'jamb' ||
+      !selectedPlan ||
+      !/^\d{10}$/.test(profileId.trim())
+    ) {
+      setJambVerified(false);
+      setVerifiedName('');
+      setVerifyingJamb(false);
+      setVerificationMessage('');
+      return;
+    }
+
+    const controller = new AbortController();
+
+    setJambVerified(false);
+    setVerifiedName('');
+    setVerificationMessage('');
+    setVerifyingJamb(true);
+
+    // Small delay prevents unnecessary requests
+    // while the customer is entering the Profile ID.
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE}/education/jamb/verify`,
+          {
+            method: 'POST',
+            headers: authHeaders,
+            signal: controller.signal,
+            body: JSON.stringify({
+              profile_id: profileId.trim(),
+              variation_code: selectedPlan.variation_code,
+            }),
+          }
+        );
+
+        const data = await response.json();
+
+        if (controller.signal.aborted) return;
+
+        if (
+          response.ok &&
+          data?.success &&
+          data?.status === 'completed'
+        ) {
+          setJambVerified(true);
+          setVerifiedName(data?.customerName || '');
+          setVerificationMessage(
+            'Profile verified successfully.'
+          );
+        } else if (
+          data?.status === 'pending' ||
+          response.status === 202
+        ) {
+          setVerificationMessage(
+            data?.message ||
+            'Verification is processing. Please try again shortly.'
+          );
+        } else {
+          setVerificationMessage(
+            data?.message ||
+            'JAMB Profile ID could not be verified.'
+          );
+        }
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          setVerificationMessage(
+            'Unable to verify your profile. Check your connection.'
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setVerifyingJamb(false);
+        }
+      }
+    }, 600);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    selectedService,
+    selectedPlan?.variation_code,
+    profileId,
+    authHeaders,
+  ]);
+
+  // ==========================================================
+  // SERVICE SELECTION
+  // ==========================================================
 
   const changeService = (service: EducationService) => {
     setSelectedService(service);
@@ -234,6 +370,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setProfileId('');
     setVerifiedName('');
     setJambVerified(false);
+    setVerificationMessage('');
     setPlansError('');
   };
 
@@ -241,81 +378,19 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setSelectedPlan(plan);
     setJambVerified(false);
     setVerifiedName('');
+    setVerificationMessage('');
   };
 
-  const handleVerifyJamb = async () => {
-    if (!selectedPlan) {
-      Alert.alert('Select a plan', 'Please select a JAMB plan first.');
-      return;
-    }
-
-    if (!validProfileId) {
-      Alert.alert('Profile ID required', 'Enter your JAMB Profile ID.');
-      return;
-    }
-
-    setVerifyingJamb(true);
-    setJambVerified(false);
-    setVerifiedName('');
-
-    try {
-      const response = await fetch(
-        `${API_BASE}/education/jamb/verify`,
-        {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify({
-            profile_id: profileId.trim(),
-            variation_code: selectedPlan.variation_code,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (
-        response.ok &&
-        data?.success &&
-        data?.status === 'completed'
-      ) {
-        setJambVerified(true);
-        setVerifiedName(data?.customerName || '');
-
-        Alert.alert(
-          'Profile verified',
-          data?.customerName
-            ? `Verified customer: ${data.customerName}`
-            : 'Your JAMB Profile ID has been verified successfully.'
-        );
-        return;
-      }
-
-      if (data?.status === 'pending' || response.status === 202) {
-        Alert.alert(
-          'Verification processing',
-          data?.message ||
-            'Your JAMB profile verification is still processing. Please try again shortly.'
-        );
-        return;
-      }
-
-      Alert.alert(
-        'Verification unsuccessful',
-        getErrorMessage(data, 'JAMB Profile ID could not be verified.')
-      );
-    } catch {
-      Alert.alert(
-        'Connection issue',
-        'Unable to verify the JAMB Profile ID. Please check your connection and try again.'
-      );
-    } finally {
-      setVerifyingJamb(false);
-    }
-  };
+  // ==========================================================
+  // PURCHASE VALIDATION
+  // ==========================================================
 
   const validatePurchase = () => {
     if (!selectedPlan) {
-      Alert.alert('Select a plan', 'Please select an education plan.');
+      Alert.alert(
+        'Select a plan',
+        'Please select an education plan.'
+      );
       return false;
     }
 
@@ -337,14 +412,25 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
     if (isJamb) {
       if (!validProfileId) {
-        Alert.alert('Profile ID required', 'Enter your JAMB Profile ID.');
+        Alert.alert(
+          'Profile ID required',
+          'Enter your 10-digit JAMB Profile ID.'
+        );
+        return false;
+      }
+
+      if (verifyingJamb) {
+        Alert.alert(
+          'Please wait',
+          'Your JAMB Profile ID is still being verified.'
+        );
         return false;
       }
 
       if (!jambVerified) {
         Alert.alert(
-          'Verify your profile',
-          'Please verify your JAMB Profile ID before continuing.'
+          'Verification required',
+          'Your JAMB Profile ID must be verified before payment.'
         );
         return false;
       }
@@ -361,8 +447,17 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setPinModalVisible(true);
   };
 
+  // ==========================================================
+  // PURCHASE EDUCATION
+  // ==========================================================
+
   const handlePurchase = async () => {
-    if (purchaseInProgressRef.current || submitting) return;
+    if (
+      purchaseInProgressRef.current ||
+      submitting
+    ) {
+      return;
+    }
 
     if (!validatePurchase()) return;
 
@@ -393,11 +488,14 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     }
 
     try {
-      const response = await fetch(`${API_BASE}/education`, {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify(requestBody),
-      });
+      const response = await fetch(
+        `${API_BASE}/education`,
+        {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(requestBody),
+        }
+      );
 
       const data = await response.json();
 
@@ -409,12 +507,17 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           status: 'completed',
           reference: data?.reference,
           requestId: data?.requestId,
-          message: data?.message || 'Education payment successful.',
+          message:
+            data?.message || 'Education payment successful.',
           purchasedCode: data?.purchasedCode || null,
-          tokens: Array.isArray(data?.tokens) ? data.tokens : [],
+          tokens: Array.isArray(data?.tokens)
+            ? data.tokens
+            : [],
           amount: Number(data?.amount || estimatedTotal),
-          customerName: data?.customerName || verifiedName || null,
+          customerName:
+            data?.customerName || verifiedName || null,
         });
+
         setProcessingVisible(false);
         setResultModalVisible(true);
         return;
@@ -430,27 +533,26 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           requestId: data?.requestId,
           message:
             data?.message ||
-            'Your education payment is being processed. Please check its status.',
+            'Your education payment is being processed.',
           amount: Number(data?.amount || estimatedTotal),
         });
+
         setProcessingVisible(false);
         setResultModalVisible(true);
         return;
       }
 
-      if (
-        data?.status === 'failed' ||
-        (!response.ok && data?.status === 'failed')
-      ) {
+      if (data?.status === 'failed') {
         setResult({
           status: 'failed',
           reference: data?.reference,
           requestId: data?.requestId,
           message:
             data?.message ||
-            'Education payment failed. Please check your transaction history.',
+            'Education payment failed. Check your transaction history.',
           amount: Number(data?.amount || estimatedTotal),
         });
+
         setProcessingVisible(false);
         setResultModalVisible(true);
         return;
@@ -466,10 +568,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         ),
         amount: Number(data?.amount || estimatedTotal),
       });
+
       setProcessingVisible(false);
       setResultModalVisible(true);
     } catch {
       setProcessingVisible(false);
+
       Alert.alert(
         'Unable to confirm payment',
         'The connection was interrupted. Please check your transaction history before attempting another payment.'
@@ -480,6 +584,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
       purchaseInProgressRef.current = false;
     }
   };
+
+  // ==========================================================
+  // REQUERY PENDING TRANSACTION
+  // ==========================================================
 
   const handleRequery = async () => {
     if (
@@ -514,15 +622,20 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         setResult((previous) => ({
           ...previous!,
           status: 'completed',
-          reference: data?.reference || previous?.reference,
+          reference:
+            data?.reference || previous?.reference,
           message:
-            data?.message || 'Education payment completed successfully.',
+            data?.message ||
+            'Education payment completed successfully.',
           purchasedCode:
-            data?.purchasedCode || previous?.purchasedCode || null,
+            data?.purchasedCode ||
+            previous?.purchasedCode ||
+            null,
           tokens: Array.isArray(data?.tokens)
             ? data.tokens
             : previous?.tokens || [],
         }));
+
         return;
       }
 
@@ -530,11 +643,13 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         setResult((previous) => ({
           ...previous!,
           status: 'failed',
-          reference: data?.reference || previous?.reference,
+          reference:
+            data?.reference || previous?.reference,
           message:
             data?.message ||
             'Education payment failed. Please check your wallet balance.',
         }));
+
         return;
       }
 
@@ -546,17 +661,23 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             data?.message ||
             'Your payment is still being processed.',
           purchasedCode:
-            data?.purchasedCode || previous?.purchasedCode || null,
+            data?.purchasedCode ||
+            previous?.purchasedCode ||
+            null,
           tokens: Array.isArray(data?.tokens)
             ? data.tokens
             : previous?.tokens || [],
         }));
+
         return;
       }
 
       Alert.alert(
         'Status unavailable',
-        getErrorMessage(data, 'Unable to confirm the payment status.')
+        getErrorMessage(
+          data,
+          'Unable to confirm the payment status.'
+        )
       );
     } catch {
       Alert.alert(
@@ -568,6 +689,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
       requeryInProgressRef.current = false;
     }
   };
+
+  // ==========================================================
+  // RESULT ACTIONS
+  // ==========================================================
 
   const closeResult = () => {
     setResultModalVisible(false);
@@ -584,13 +709,21 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setProfileId('');
     setVerifiedName('');
     setJambVerified(false);
+    setVerificationMessage('');
     setResult(null);
     loadPlans(selectedService);
   };
 
+  // ==========================================================
+  // MAIN SCREEN
+  // ==========================================================
+
   return (
     <SafeAreaView
-      style={[styles.container, { backgroundColor: theme.background }]}
+      style={[
+        styles.container,
+        { backgroundColor: theme.background },
+      ]}
     >
       <StatusBar
         barStyle={isDark ? 'light-content' : 'dark-content'}
@@ -602,17 +735,27 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           onPress={onBack}
           style={[
             styles.backButton,
-            { backgroundColor: theme.surface, borderColor: theme.border },
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+            },
           ]}
         >
-          <Text style={[styles.backText, { color: theme.text }]}>‹</Text>
+          <Text style={[styles.backText, { color: theme.text }]}>
+            ‹
+          </Text>
         </TouchableOpacity>
 
         <View style={styles.headerText}>
           <Text style={[styles.headerTitle, { color: theme.text }]}>
             Education
           </Text>
-          <Text style={[styles.headerSubtitle, { color: theme.muted }]}>
+          <Text
+            style={[
+              styles.headerSubtitle,
+              { color: theme.muted },
+            ]}
+          >
             Pay for education services
           </Text>
         </View>
@@ -627,10 +770,14 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           <View style={styles.introIcon}>
             <Text style={styles.introIconText}>EDU</Text>
           </View>
+
           <View style={styles.introContent}>
-            <Text style={styles.introTitle}>Education payments</Text>
+            <Text style={styles.introTitle}>
+              Education payments
+            </Text>
             <Text style={styles.introDescription}>
-              Purchase examination PINs securely with your ZENIMONIES wallet.
+              Purchase examination PINs securely with your
+              ZENIMONIES wallet.
             </Text>
           </View>
         </View>
@@ -640,7 +787,8 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         </Text>
 
         {SERVICES.map((service) => {
-          const active = selectedService === service.id;
+          const active =
+            selectedService === service.id;
 
           return (
             <TouchableOpacity
@@ -658,7 +806,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               <View
                 style={[
                   styles.serviceIcon,
-                  { backgroundColor: active ? LIGHT_GREEN : theme.background },
+                  {
+                    backgroundColor: active
+                      ? LIGHT_GREEN
+                      : theme.background,
+                  },
                 ]}
               >
                 <Text style={styles.serviceIconText}>
@@ -667,10 +819,20 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               </View>
 
               <View style={styles.serviceDetails}>
-                <Text style={[styles.serviceTitle, { color: theme.text }]}>
+                <Text
+                  style={[
+                    styles.serviceTitle,
+                    { color: theme.text },
+                  ]}
+                >
                   {service.title}
                 </Text>
-                <Text style={[styles.serviceDescription, { color: theme.muted }]}>
+                <Text
+                  style={[
+                    styles.serviceDescription,
+                    { color: theme.muted },
+                  ]}
+                >
                   {service.description}
                 </Text>
               </View>
@@ -678,7 +840,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               <View
                 style={[
                   styles.radioOuter,
-                  { borderColor: active ? GREEN : theme.muted },
+                  {
+                    borderColor: active ? GREEN : theme.muted,
+                  },
                 ]}
               >
                 {active && <View style={styles.radioInner} />}
@@ -703,7 +867,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         {loadingPlans ? (
           <View style={styles.loadingPlans}>
             <ActivityIndicator color={GREEN} size="small" />
-            <Text style={[styles.loadingText, { color: theme.muted }]}>
+            <Text
+              style={[
+                styles.loadingText,
+                { color: theme.muted },
+              ]}
+            >
               Loading available plans...
             </Text>
           </View>
@@ -711,10 +880,16 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           <View
             style={[
               styles.errorCard,
-              { backgroundColor: theme.surface, borderColor: theme.border },
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+              },
             ]}
           >
-            <Text style={styles.errorText}>{plansError}</Text>
+            <Text style={styles.errorText}>
+              {plansError}
+            </Text>
+
             <TouchableOpacity
               style={styles.retryButton}
               onPress={() => loadPlans(selectedService)}
@@ -725,7 +900,8 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         ) : (
           plans.map((plan) => {
             const active =
-              selectedPlan?.variation_code === plan.variation_code;
+              selectedPlan?.variation_code ===
+              plan.variation_code;
 
             return (
               <TouchableOpacity
@@ -741,9 +917,15 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 ]}
               >
                 <View style={styles.planDetails}>
-                  <Text style={[styles.planName, { color: theme.text }]}>
+                  <Text
+                    style={[
+                      styles.planName,
+                      { color: theme.text },
+                    ]}
+                  >
                     {plan.name}
                   </Text>
+
                   <Text style={styles.planAmount}>
                     {formatNaira(plan.amount)}
                   </Text>
@@ -752,7 +934,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 <View
                   style={[
                     styles.radioOuter,
-                    { borderColor: active ? GREEN : theme.muted },
+                    {
+                      borderColor: active ? GREEN : theme.muted,
+                    },
                   ]}
                 >
                   {active && <View style={styles.radioInner} />}
@@ -773,17 +957,21 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 <TextInput
                   value={profileId}
                   onChangeText={(value) => {
-                    setProfileId(value);
-                    setJambVerified(false);
-                    setVerifiedName('');
+                    setProfileId(
+                      value.replace(/\D/g, '').slice(0, 10)
+                    );
                   }}
+                  keyboardType="number-pad"
                   placeholder="Enter your JAMB Profile ID"
                   placeholderTextColor={theme.muted}
+                  maxLength={10}
                   style={[
                     styles.input,
                     {
                       backgroundColor: theme.surface,
-                      borderColor: theme.border,
+                      borderColor: jambVerified
+                        ? GREEN
+                        : theme.border,
                       color: theme.text,
                     },
                   ]}
@@ -791,29 +979,21 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   autoCorrect={false}
                 />
 
-                <TouchableOpacity
-                  style={[
-                    styles.verifyButton,
-                    (verifyingJamb || !validProfileId) &&
-                      styles.disabledButton,
-                  ]}
-                  onPress={handleVerifyJamb}
-                  disabled={verifyingJamb || !validProfileId}
-                >
-                  {verifyingJamb ? (
-                    <ActivityIndicator color={WHITE} />
-                  ) : (
-                    <Text style={styles.verifyButtonText}>
-                      Verify JAMB Profile ID
+                {verifyingJamb && (
+                  <View style={styles.verificationStatus}>
+                    <ActivityIndicator color={GREEN} />
+                    <Text style={styles.verificationPending}>
+                      Verifying JAMB Profile ID...
                     </Text>
-                  )}
-                </TouchableOpacity>
+                  </View>
+                )}
 
                 {jambVerified && (
                   <View style={styles.verifiedCard}>
                     <Text style={styles.verifiedTitle}>
-                      Profile verified
+                      ✓ Profile verified
                     </Text>
+
                     {verifiedName ? (
                       <Text style={styles.verifiedName}>
                         {verifiedName}
@@ -821,6 +1001,14 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                     ) : null}
                   </View>
                 )}
+
+                {!!verificationMessage &&
+                  !jambVerified &&
+                  !verifyingJamb && (
+                    <Text style={styles.verificationError}>
+                      {verificationMessage}
+                    </Text>
+                  )}
               </View>
             )}
 
@@ -848,7 +1036,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   ]}
                 />
 
-                <Text style={[styles.helperText, { color: theme.muted }]}>
+                <Text
+                  style={[
+                    styles.helperText,
+                    { color: theme.muted },
+                  ]}
+                >
                   You can purchase between 1 and 100 items.
                 </Text>
               </View>
@@ -877,23 +1070,37 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   },
                 ]}
               />
-              <Text style={[styles.helperText, { color: theme.muted }]}>
+
+              <Text
+                style={[
+                  styles.helperText,
+                  { color: theme.muted },
+                ]}
+              >
                 Enter your Nigerian phone number.
               </Text>
             </View>
 
             <View style={styles.summaryCard}>
-              <Text style={styles.summaryHeading}>Payment summary</Text>
+              <Text style={styles.summaryHeading}>
+                Payment summary
+              </Text>
 
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Service</Text>
                 <Text style={styles.summaryValue}>
-                  {SERVICES.find((item) => item.id === selectedService)?.title}
+                  {
+                    SERVICES.find(
+                      (item) => item.id === selectedService
+                    )?.title
+                  }
                 </Text>
               </View>
 
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Selected plan</Text>
+                <Text style={styles.summaryLabel}>
+                  Selected plan
+                </Text>
                 <Text style={styles.summaryValue}>
                   {selectedPlan.name}
                 </Text>
@@ -901,7 +1108,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
               {isQuantityService && (
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Quantity</Text>
+                  <Text style={styles.summaryLabel}>
+                    Quantity
+                  </Text>
                   <Text style={styles.summaryValue}>
                     {validQuantity ? selectedQuantity : '—'}
                   </Text>
@@ -911,7 +1120,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               <View style={styles.summaryDivider} />
 
               <View style={styles.summaryRow}>
-                <Text style={styles.totalLabel}>Estimated total</Text>
+                <Text style={styles.totalLabel}>
+                  Estimated total
+                </Text>
                 <Text style={styles.totalAmount}>
                   {formatNaira(estimatedTotal)}
                 </Text>
@@ -921,18 +1132,19 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             <TouchableOpacity
               style={[
                 styles.continueButton,
-                (!validPhone ||
+                (
+                  !validPhone ||
                   !selectedPlan ||
                   (isQuantityService && !validQuantity) ||
-                  (isJamb && !jambVerified)) &&
-                  styles.disabledButton,
+                  (isJamb && (!jambVerified || verifyingJamb))
+                ) && styles.disabledButton,
               ]}
               onPress={openPinModal}
               disabled={
                 !validPhone ||
                 !selectedPlan ||
                 (isQuantityService && !validQuantity) ||
-                (isJamb && !jambVerified)
+                (isJamb && (!jambVerified || verifyingJamb))
               }
             >
               <Text style={styles.continueButtonText}>
@@ -945,7 +1157,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         <View style={styles.bottomSpace} />
       </ScrollView>
 
-      {/* TRANSACTION PIN MODAL */}
+      {/* =====================================================
+          TRANSACTION PIN MODAL
+      ===================================================== */}
+
       <Modal
         visible={pinModalVisible}
         animationType="slide"
@@ -960,19 +1175,28 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             >
               <Text style={styles.modalBackText}>‹</Text>
             </TouchableOpacity>
-            <Text style={styles.modalHeaderTitle}>Transaction PIN</Text>
+
+            <Text style={styles.modalHeaderTitle}>
+              Transaction PIN
+            </Text>
+
             <View style={{ width: 42 }} />
           </View>
 
           <KeyboardAvoidingView
             style={styles.pinContent}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={
+              Platform.OS === 'ios' ? 'padding' : undefined
+            }
           >
             <View style={styles.pinIcon}>
               <Text style={styles.pinIconText}>•••</Text>
             </View>
 
-            <Text style={styles.pinTitle}>Enter your transaction PIN</Text>
+            <Text style={styles.pinTitle}>
+              Enter your transaction PIN
+            </Text>
+
             <Text style={styles.pinSubtitle}>
               Confirm your education payment securely.
             </Text>
@@ -980,7 +1204,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             <TextInput
               value={transactionPin}
               onChangeText={(value) => {
-                setTransactionPin(value.replace(/\D/g, '').slice(0, 4));
+                setTransactionPin(
+                  value.replace(/\D/g, '').slice(0, 4)
+                );
                 setPinError('');
               }}
               keyboardType="number-pad"
@@ -993,11 +1219,15 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             />
 
             {pinError ? (
-              <Text style={styles.pinError}>{pinError}</Text>
+              <Text style={styles.pinError}>
+                {pinError}
+              </Text>
             ) : null}
 
             <View style={styles.pinAmountCard}>
-              <Text style={styles.pinAmountLabel}>Amount to pay</Text>
+              <Text style={styles.pinAmountLabel}>
+                Amount to pay
+              </Text>
               <Text style={styles.pinAmount}>
                 {formatNaira(estimatedTotal)}
               </Text>
@@ -1006,10 +1236,13 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             <TouchableOpacity
               style={[
                 styles.confirmButton,
-                transactionPin.length !== 4 && styles.disabledButton,
+                transactionPin.length !== 4 &&
+                  styles.disabledButton,
               ]}
               onPress={handlePurchase}
-              disabled={transactionPin.length !== 4 || submitting}
+              disabled={
+                transactionPin.length !== 4 || submitting
+              }
             >
               <Text style={styles.confirmButtonText}>
                 Confirm payment
@@ -1023,7 +1256,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         </SafeAreaView>
       </Modal>
 
-      {/* FULL-SCREEN PROCESSING MODAL */}
+      {/* =====================================================
+          FULL-SCREEN PROCESSING
+      ===================================================== */}
+
       <Modal
         visible={processingVisible}
         animationType="fade"
@@ -1032,17 +1268,23 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         <SafeAreaView style={styles.processingScreen}>
           <View style={styles.processingContent}>
             <ActivityIndicator size="large" color={GREEN} />
+
             <Text style={styles.processingTitle}>
               Processing payment
             </Text>
+
             <Text style={styles.processingSubtitle}>
-              Please wait while we process your education payment. Do not close the app.
+              Please wait while we process your education payment.
+              Do not close the app.
             </Text>
           </View>
         </SafeAreaView>
       </Modal>
 
-      {/* PAYMENT RESULT MODAL */}
+      {/* =====================================================
+          PAYMENT RESULT
+      ===================================================== */}
+
       <Modal
         visible={resultModalVisible}
         animationType="slide"
@@ -1052,7 +1294,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         <SafeAreaView style={styles.fullScreenModal}>
           <View style={styles.modalHeader}>
             <View style={{ width: 42 }} />
-            <Text style={styles.modalHeaderTitle}>Payment result</Text>
+
+            <Text style={styles.modalHeaderTitle}>
+              Payment result
+            </Text>
+
             <View style={{ width: 42 }} />
           </View>
 
@@ -1110,7 +1356,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
             {result?.amount ? (
               <View style={styles.resultAmountCard}>
-                <Text style={styles.resultAmountLabel}>Amount</Text>
+                <Text style={styles.resultAmountLabel}>
+                  Amount
+                </Text>
                 <Text style={styles.resultAmount}>
                   {formatNaira(result.amount)}
                 </Text>
@@ -1122,7 +1370,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 <Text style={styles.referenceLabel}>
                   Transaction reference
                 </Text>
-                <Text selectable style={styles.referenceValue}>
+                <Text
+                  selectable
+                  style={styles.referenceValue}
+                >
                   {result.reference}
                 </Text>
               </View>
@@ -1130,7 +1381,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
             {result?.customerName ? (
               <View style={styles.referenceCard}>
-                <Text style={styles.referenceLabel}>Customer name</Text>
+                <Text style={styles.referenceLabel}>
+                  Customer name
+                </Text>
                 <Text style={styles.referenceValue}>
                   {result.customerName}
                 </Text>
@@ -1143,7 +1396,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 <Text style={styles.pinResultHeading}>
                   Purchased PIN
                 </Text>
-                <Text selectable style={styles.purchasedCode}>
+                <Text
+                  selectable
+                  style={styles.purchasedCode}
+                >
                   {result.purchasedCode}
                 </Text>
               </View>
@@ -1156,6 +1412,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 <Text style={styles.pinResultHeading}>
                   Purchased tokens
                 </Text>
+
                 {result.tokens.map((item: any, index: number) => (
                   <Text
                     key={`token-${index}`}
@@ -1170,7 +1427,8 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               </View>
             ) : null}
 
-            {result?.status === 'pending' && result?.requestId ? (
+            {result?.status === 'pending' &&
+            result?.requestId ? (
               <TouchableOpacity
                 style={[
                   styles.requeryButton,
@@ -1191,7 +1449,8 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
             {result?.status === 'unknown' ? (
               <Text style={styles.unknownNote}>
-                Please check your transaction history before attempting another payment.
+                Please check your transaction history before
+                attempting another payment.
               </Text>
             ) : null}
 
@@ -1222,6 +1481,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     </SafeAreaView>
   );
 };
+
+// ============================================================
+// STYLES
+// ============================================================
 
 const styles = StyleSheet.create({
   container: {
@@ -1427,18 +1690,25 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 7,
   },
-  verifyButton: {
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: GREEN,
+  verificationStatus: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
+    marginTop: 14,
+    padding: 14,
+    backgroundColor: LIGHT_GREEN,
+    borderRadius: 12,
   },
-  verifyButtonText: {
-    color: WHITE,
+  verificationPending: {
+    color: DARK_GREEN,
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
+    marginLeft: 10,
+  },
+  verificationError: {
+    color: RED,
+    fontSize: 12,
+    marginTop: 12,
+    lineHeight: 18,
   },
   verifiedCard: {
     marginTop: 12,
