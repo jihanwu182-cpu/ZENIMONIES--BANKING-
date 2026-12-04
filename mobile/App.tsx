@@ -47,6 +47,7 @@ import InternetScreen from './screens/InternetScreen';
 import TVScreen from './screens/TVScreen';
 import BillsScreen from './screens/BillsScreen';
 import OtherBillsScreen from './screens/OtherBillsScreen';
+import EducationScreen from './screens/EducationScreen';
 import InternalTransferScreen from './screens/InternalTransferScreen';
 import TransferReviewScreen from './screens/TransferReviewScreen';
 import TransferSuccessScreen from './screens/TransferSuccessScreen';
@@ -2948,11 +2949,7 @@ if (screen === 'other-bills' && session) {
 
       <OtherBillsScreen
         onBack={() => setScreen('bills')}
-        onEducationPress={() => {
-          Alert.alert(
-            'Education',
-            'The Education screen is coming next.'
-          );
+        onEducationPress={() => setScreen('education')}
         }}
         onInsurancePress={() => {
           Alert.alert(
@@ -2964,6 +2961,19 @@ if (screen === 'other-bills' && session) {
     </SafeAreaView>
   );
 }
+  
+if (screen === 'education' && session) {
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
+      <EducationScreen
+        token={session.token}
+        onBack={() => setScreen('other-bills')}
+      />
+    </SafeAreaView>
+  );
+}
+
   // ====================================================
 // INTERNET SUBSCRIPTIONS
 // ====================================================
