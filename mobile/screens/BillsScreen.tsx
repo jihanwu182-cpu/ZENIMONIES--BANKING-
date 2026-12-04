@@ -15,6 +15,8 @@ import colors from '../theme/colors';
 type BillsScreenProps = {
   onBack: () => void;
   onElectricityPress: () => void;
+  onInternetPress: () => void;
+  onOtherBillsPress: () => void;
 };
 
 const BRAND_GREEN = '#00843D';
@@ -27,12 +29,13 @@ const WHITE = '#FFFFFF';
 export default function BillsScreen({
   onBack,
   onElectricityPress,
+  onInternetPress,
+  onOtherBillsPress,
 }: BillsScreenProps) {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
 
-      {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
@@ -43,7 +46,6 @@ export default function BillsScreen({
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Bills</Text>
-
         <View style={styles.headerSpacer} />
       </View>
 
@@ -51,19 +53,16 @@ export default function BillsScreen({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        {/* PAYMENTS BADGE */}
         <View style={styles.sectionBadge}>
           <Text style={styles.sectionBadgeText}>PAYMENTS</Text>
         </View>
 
-        {/* PAGE TITLE */}
         <Text style={styles.title}>Pay Your Bills</Text>
 
         <Text style={styles.subtitle}>
           Select a bill or service you want to pay.
         </Text>
 
-        {/* BILL CATEGORIES */}
         <View style={styles.categoryContainer}>
           {/* ELECTRICITY */}
           <TouchableOpacity
@@ -72,7 +71,7 @@ export default function BillsScreen({
             activeOpacity={0.75}
           >
             <View style={styles.iconBox}>
-              <Text style={styles.electricityIcon}>⚡</Text>
+              <Text style={styles.categoryIcon}>⚡</Text>
             </View>
 
             <View style={styles.categoryContent}>
@@ -88,17 +87,17 @@ export default function BillsScreen({
           {/* INTERNET */}
           <TouchableOpacity
             style={styles.categoryCard}
-            onPress={() => {}}
+            onPress={onInternetPress}
             activeOpacity={0.75}
           >
             <View style={styles.iconBox}>
-              <Text style={styles.internetIcon}>🌐</Text>
+              <Text style={styles.categoryIcon}>🌐</Text>
             </View>
 
             <View style={styles.categoryContent}>
               <Text style={styles.categoryTitle}>Internet</Text>
               <Text style={styles.categoryDescription}>
-                Pay internet and broadband bills
+                Smile and Spectranet broadband subscriptions
               </Text>
             </View>
 
@@ -108,17 +107,17 @@ export default function BillsScreen({
           {/* OTHER BILLS */}
           <TouchableOpacity
             style={[styles.categoryCard, styles.lastCategoryCard]}
-            onPress={() => {}}
+            onPress={onOtherBillsPress}
             activeOpacity={0.75}
           >
             <View style={styles.iconBox}>
-              <Text style={styles.otherBillsIcon}>🧾</Text>
+              <Text style={styles.categoryIcon}>🧾</Text>
             </View>
 
             <View style={styles.categoryContent}>
               <Text style={styles.categoryTitle}>Other Bills</Text>
               <Text style={styles.categoryDescription}>
-                Pay other supported bills and services
+                International airtime and other supported services
               </Text>
             </View>
 
@@ -126,13 +125,12 @@ export default function BillsScreen({
           </TouchableOpacity>
         </View>
 
-        {/* SECURITY NOTICE */}
         <View style={styles.securityNotice}>
           <Text style={styles.securityIcon}>🔒</Text>
 
           <Text style={styles.securityText}>
-            Payments are processed securely through ZENIMONIES. Always verify
-            your bill details before confirming a payment.
+            Payments are processed securely through ZENIMONIES.
+            Always verify your bill details before confirming a payment.
           </Text>
         </View>
       </ScrollView>
@@ -146,7 +144,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 
-  /* HEADER */
   header: {
     height: 62,
     flexDirection: 'row',
@@ -179,7 +176,6 @@ const styles = StyleSheet.create({
     width: 42,
   },
 
-  /* CONTENT */
   content: {
     paddingHorizontal: 22,
     paddingTop: 30,
@@ -217,7 +213,6 @@ const styles = StyleSheet.create({
     marginBottom: 32,
   },
 
-  /* CATEGORY CARD GROUP */
   categoryContainer: {
     backgroundColor: WHITE,
     borderRadius: 24,
@@ -241,7 +236,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
 
-  /* SMALLER ICONS */
   iconBox: {
     width: 60,
     height: 60,
@@ -252,19 +246,10 @@ const styles = StyleSheet.create({
     marginRight: 18,
   },
 
-  electricityIcon: {
+  categoryIcon: {
     fontSize: 25,
   },
 
-  internetIcon: {
-    fontSize: 23,
-  },
-
-  otherBillsIcon: {
-    fontSize: 23,
-  },
-
-  /* TEXT */
   categoryContent: {
     flex: 1,
   },
@@ -290,7 +275,6 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
 
-  /* SECURITY NOTICE */
   securityNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
