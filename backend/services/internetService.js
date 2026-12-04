@@ -1,5 +1,4 @@
 
-
 const crypto = require('crypto');
 
 const VTPASS_BASE_URL = (
@@ -27,6 +26,10 @@ const INTERNET_PROVIDERS = {
   },
 };
 
+// ============================================================
+// PROVIDER HELPERS
+// ============================================================
+
 function normalizeInternetProvider(provider) {
   const value = String(provider || '')
     .trim()
@@ -46,8 +49,13 @@ function normalizeInternetProvider(provider) {
 
 function getInternetServiceId(provider) {
   const normalized = normalizeInternetProvider(provider);
+
   return INTERNET_PROVIDERS[normalized].serviceID;
 }
+
+// ============================================================
+// REQUEST ID
+// ============================================================
 
 function generateInternetRequestId() {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -78,19 +86,33 @@ function generateInternetRequestId() {
   return `${timestamp}${randomPart}`;
 }
 
+// ============================================================
+// VTPASS CONFIGURATION
+// ============================================================
+
 function validateVtpassConfig(method = 'POST') {
   if (!VTPASS_API_KEY) {
-    throw new Error('VTPASS_API_KEY is missing from environment variables.');
+    throw new Error(
+      'VTPASS_API_KEY is missing from environment variables.'
+    );
   }
 
   if (method.toUpperCase() === 'GET' && !VTPASS_PUBLIC_KEY) {
-    throw new Error('VTPASS_PUBLIC_KEY is missing from environment variables.');
+    throw new Error(
+      'VTPASS_PUBLIC_KEY is missing from environment variables.'
+    );
   }
 
   if (method.toUpperCase() !== 'GET' && !VTPASS_SECRET_KEY) {
-    throw new Error('VTPASS_SECRET_KEY is missing from environment variables.');
+    throw new Error(
+      'VTPASS_SECRET_KEY is missing from environment variables.'
+    );
   }
 }
+
+// ============================================================
+// VTPASS REQUEST
+// ============================================================
 
 async function vtpassRequest(endpoint, payload = {}, method = 'POST') {
   const requestMethod = method.toUpperCase();
@@ -112,6 +134,7 @@ async function vtpassRequest(endpoint, payload = {}, method = 'POST') {
   const url = `${VTPASS_BASE_URL}/api/${endpoint}`;
 
   const controller = new AbortController();
+
   const timeout = setTimeout(
     () => controller.abort(),
     REQUEST_TIMEOUT_MS
@@ -137,7 +160,9 @@ async function vtpassRequest(endpoint, payload = {}, method = 'POST') {
     try {
       data = responseText ? JSON.parse(responseText) : {};
     } catch {
-      throw new Error('VTPass returned an invalid JSON response.');
+      throw new Error(
+        'VTPass returned an invalid JSON response.'
+      );
     }
 
     if (!response.ok) {
@@ -161,6 +186,7 @@ async function vtpassRequest(endpoint, payload = {}, method = 'POST') {
       );
 
       timeoutError.code = 'VTPASS_TIMEOUT';
+
       throw timeoutError;
     }
 
@@ -169,6 +195,10 @@ async function vtpassRequest(endpoint, payload = {}, method = 'POST') {
     clearTimeout(timeout);
   }
 }
+
+// ============================================================
+// RESPONSE HELPERS
+// ============================================================
 
 function getProviderCode(response) {
   return String(
@@ -203,7 +233,9 @@ function normalizePlan(variation) {
   );
 
   return {
-    variation_code: String(variation.variation_code || ''),
+    variation_code: String(
+      variation.variation_code || ''
+    ),
     name: String(
       variation.name ||
       variation.variation_name ||
@@ -217,18 +249,22 @@ function normalizePlan(variation) {
   };
 }
 
-/**
- * Verify a Smile email address.
- * The returned AccountId is required for a Smile purchase.
- */
+// ============================================================
+// SMILE EMAIL VERIFICATION
+// ============================================================
+
 async function verifySmileEmail(email) {
-  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedEmail = String(email || '')
+    .trim()
+    .toLowerCase();
 
   if (
     !normalizedEmail ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
   ) {
-    throw new Error('Enter a valid Smile registered email address.');
+    throw new Error(
+      'Enter a valid Smile registered email address.'
+    );
   }
 
   const response = await vtpassRequest(
@@ -248,6 +284,7 @@ async function verifySmileEmail(email) {
     );
 
     error.providerResponse = response;
+
     throw error;
   }
 
@@ -281,12 +318,16 @@ async function verifySmileEmail(email) {
   };
 }
 
-/**
- * Retrieve available plans for Smile or Spectranet.
- */
+// ============================================================
+// INTERNET PLANS
+// ============================================================
+
 async function getInternetPlans(provider) {
-  const normalizedProvider = normalizeInternetProvider(provider);
-  const serviceID = getInternetServiceId(normalizedProvider);
+  const normalizedProvider =
+    normalizeInternetProvider(provider);
+
+  const serviceID =
+    getInternetServiceId(normalizedProvider);
 
   const response = await vtpassRequest(
     `service-variations?serviceID=${encodeURIComponent(serviceID)}`,
@@ -302,7 +343,7 @@ async function getInternetPlans(provider) {
     );
   }
 
-  const plans = variations
+  return variations
     .map(normalizePlan)
     .filter(
       (plan) =>
@@ -310,9 +351,11 @@ async function getInternetPlans(provider) {
         Number.isFinite(plan.variation_amount) &&
         plan.variation_amount > 0
     );
-
-  return plans;
 }
+
+// ============================================================
+// PURCHASE VALIDATION
+// ============================================================
 
 function validateInternetPurchase({
   provider,
@@ -321,20 +364,33 @@ function validateInternetPurchase({
   amount,
   phone,
 }) {
-  const normalizedProvider = normalizeInternetProvider(provider);
-  const providerConfig = INTERNET_PROVIDERS[normalizedProvider];
+  const normalizedProvider =
+    normalizeInternetProvider(provider);
 
-  const normalizedCustomerId = String(customerId || '').trim();
-  const normalizedVariationCode = String(variationCode || '').trim();
+  const providerConfig =
+    INTERNET_PROVIDERS[normalizedProvider];
+
+  const normalizedCustomerId =
+    String(customerId || '').trim();
+
+  const normalizedVariationCode =
+    String(variationCode || '').trim();
+
   const numericAmount = Number(amount);
-  const normalizedPhone = String(phone || '').replace(/\D/g, '');
+
+  const normalizedPhone =
+    String(phone || '').replace(/\D/g, '');
 
   if (!normalizedCustomerId) {
-    throw new Error('Customer account details are required.');
+    throw new Error(
+      'Customer account details are required.'
+    );
   }
 
   if (!normalizedVariationCode) {
-    throw new Error('Please select an internet subscription plan.');
+    throw new Error(
+      'Please select an internet subscription plan.'
+    );
   }
 
   if (
@@ -348,7 +404,9 @@ function validateInternetPurchase({
   }
 
   if (!/^0[789][01]\d{8}$/.test(normalizedPhone)) {
-    throw new Error('Enter a valid 11-digit Nigerian phone number.');
+    throw new Error(
+      'Enter a valid 11-digit Nigerian phone number.'
+    );
   }
 
   return {
@@ -361,21 +419,17 @@ function validateInternetPurchase({
   };
 }
 
-/**
- * Purchase a Smile or Spectranet subscription.
- *
- * Smile customerId must be the AccountId returned by
- * verifySmileEmail().
- *
- * Spectranet customerId must be the customer's registered
- * Spectranet account phone number.
- */
+// ============================================================
+// PURCHASE INTERNET SUBSCRIPTION
+// ============================================================
+
 async function purchaseInternet({
   provider,
   customerId,
   variationCode,
   amount,
   phone,
+  requestId,
 }) {
   const details = validateInternetPurchase({
     provider,
@@ -388,23 +442,32 @@ async function purchaseInternet({
   const plans = await getInternetPlans(details.provider);
 
   const selectedPlan = plans.find(
-    (plan) => plan.variation_code === details.variationCode
+    (plan) =>
+      plan.variation_code === details.variationCode
   );
 
   if (!selectedPlan) {
-    throw new Error('The selected internet plan is no longer available.');
+    throw new Error(
+      'The selected internet plan is no longer available.'
+    );
   }
 
-  if (Number(selectedPlan.variation_amount) !== details.amount) {
+  if (
+    Number(selectedPlan.variation_amount) !== details.amount
+  ) {
     throw new Error(
       'The selected plan amount does not match the current provider price.'
     );
   }
 
-  const requestId = generateInternetRequestId();
+  // Use the ID already saved by the controller.
+  // Only generate a new ID if no ID was supplied.
+  const actualRequestId =
+    String(requestId || '').trim() ||
+    generateInternetRequestId();
 
   const payload = {
-    request_id: requestId,
+    request_id: actualRequestId,
     serviceID: details.serviceID,
     billersCode: details.customerId,
     variation_code: details.variationCode,
@@ -417,12 +480,16 @@ async function purchaseInternet({
     payload.quantity = 1;
   }
 
-  const response = await vtpassRequest('pay', payload, 'POST');
+  const response = await vtpassRequest(
+    'pay',
+    payload,
+    'POST'
+  );
 
   return {
     provider: details.provider,
     serviceID: details.serviceID,
-    requestId,
+    requestId: actualRequestId,
     customerId: details.customerId,
     variationCode: details.variationCode,
     amount: details.amount,
@@ -435,14 +502,18 @@ async function purchaseInternet({
   };
 }
 
-/**
- * Check the status of an existing VTPass request.
- */
+// ============================================================
+// REQUERY INTERNET TRANSACTION
+// ============================================================
+
 async function requeryInternetTransaction(requestId) {
-  const normalizedRequestId = String(requestId || '').trim();
+  const normalizedRequestId =
+    String(requestId || '').trim();
 
   if (!normalizedRequestId) {
-    throw new Error('Internet transaction request ID is required.');
+    throw new Error(
+      'Internet transaction request ID is required.'
+    );
   }
 
   const response = await vtpassRequest(
@@ -461,6 +532,10 @@ async function requeryInternetTransaction(requestId) {
     successful: isProviderSuccessful(response),
   };
 }
+
+// ============================================================
+// EXPORTS
+// ============================================================
 
 module.exports = {
   INTERNET_PROVIDERS,
