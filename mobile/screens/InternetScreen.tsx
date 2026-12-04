@@ -10,6 +10,7 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   SafeAreaView,
   ScrollView,
@@ -50,6 +51,14 @@ type TransactionStatus = 'success' | 'pending' | 'failed';
 
 const API_BASE = 'https://zenimonies-banking.onrender.com/api';
 
+// Hosted logo images. Text fallbacks appear if an image cannot load.
+const PROVIDER_LOGOS = {
+  SMILE:
+    'https://img.logo.dev/smile.com.ng?token=pk_CZeihPN_TrqRBIQ1KAv4yQ',
+  SPECTRANET:
+    'https://img.logo.dev/spectranet.com.ng?token=pk_CZeihPN_TrqRBIQ1KAv4yQ',
+};
+
 const GREEN = '#00843D';
 const DARK_GREEN = '#006B32';
 const LIGHT_GREEN = '#E8F3D9';
@@ -82,7 +91,6 @@ const formatAmount = (amount: number) =>
 
 const parseResponse = async (response: Response) => {
   const text = await response.text();
-
   let data: any = {};
 
   try {
@@ -212,7 +220,6 @@ const getTransactionStatus = (
     return 'success';
   }
 
-  // An unclear response must not be treated as a confirmed failure.
   return 'pending';
 };
 
@@ -249,6 +256,12 @@ export default function InternetScreen({
 
   const [emailVerified, setEmailVerified] = useState(false);
   const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [emailVerificationMessage, setEmailVerificationMessage] =
+    useState('');
+
+  const [logoErrors, setLogoErrors] = useState<
+    Record<string, boolean>
+  >({});
 
   const [plans, setPlans] = useState<InternetPlan[]>([]);
   const [selectedPlan, setSelectedPlan] =
@@ -267,6 +280,8 @@ export default function InternetScreen({
 
   const purchaseLock = useRef(false);
   const plansRequest = useRef(0);
+  const smileVerificationRequest = useRef(0);
+  const lastVerifiedEmail = useRef('');
 
   const normalizedPhone = useMemo(
     () => normalizePhone(phone),
@@ -279,13 +294,20 @@ export default function InternetScreen({
       : customerId.trim();
 
   const resetProviderDetails = () => {
+    smileVerificationRequest.current += 1;
+    plansRequest.current += 1;
+    lastVerifiedEmail.current = '';
+
     setEmail('');
     setAccounts([]);
     setSelectedAccount(null);
     setCustomerId('');
     setEmailVerified(false);
+    setEmailVerificationMessage('');
+    setVerifyingEmail(false);
     setPlans([]);
     setSelectedPlan(null);
+    setLoadingPlans(false);
     setTransactionPin('');
   };
 
@@ -296,9 +318,7 @@ export default function InternetScreen({
     resetProviderDetails();
   };
 
-  // --------------------------------------------------
   // AUTHENTICATED API REQUEST
-  // --------------------------------------------------
 
   const apiRequest = useCallback(
     async (
@@ -307,7 +327,9 @@ export default function InternetScreen({
       body?: any,
     ) => {
       if (!authToken) {
-        throw new Error('Your session has expired. Please log in again.');
+        throw new Error(
+          'Your session has expired. Please log in again.',
+        );
       }
 
       const response = await fetch(`${API_BASE}${path}`, {
@@ -315,7 +337,9 @@ export default function InternetScreen({
         headers: {
           Authorization: `Bearer ${authToken}`,
           Accept: 'application/json',
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(body
+            ? { 'Content-Type': 'application/json' }
+            : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
@@ -325,83 +349,140 @@ export default function InternetScreen({
     [authToken],
   );
 
-  // --------------------------------------------------
   // SMILE EMAIL VERIFICATION
-  // --------------------------------------------------
 
-  const verifySmileEmail = async () => {
+  const verifySmileEmail = useCallback(
+    async (emailValue: string, silent = false) => {
+      const cleanEmail = emailValue.trim().toLowerCase();
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        if (!silent) {
+          Alert.alert(
+            'Invalid email',
+            'Enter the email address registered with Smile.',
+          );
+        }
+        return;
+      }
+
+      if (lastVerifiedEmail.current === cleanEmail) {
+        return;
+      }
+
+      const requestId = ++smileVerificationRequest.current;
+
+      try {
+        setVerifyingEmail(true);
+        setEmailVerificationMessage('');
+        setAccounts([]);
+        setSelectedAccount(null);
+        setEmailVerified(false);
+        setPlans([]);
+        setSelectedPlan(null);
+
+        const data = await apiRequest(
+          '/internet/smile/verify',
+          'POST',
+          { email: cleanEmail },
+        );
+
+        if (requestId !== smileVerificationRequest.current) {
+          return;
+        }
+
+        const returnedAccounts = Array.isArray(data.accounts)
+          ? data.accounts
+          : Array.isArray(data.data?.accounts)
+            ? data.data.accounts
+            : [];
+
+        const validAccounts = returnedAccounts
+          .map((account: any) => ({
+            accountId: String(
+              account.accountId ||
+                account.account_id ||
+                '',
+            ),
+            friendlyName: String(
+              account.friendlyName ||
+                account.friendly_name ||
+                account.accountId ||
+                'Smile Account',
+            ),
+          }))
+          .filter(
+            (account: SmileAccount) => account.accountId,
+          );
+
+        if (validAccounts.length === 0) {
+          throw new Error(
+            'No Smile accounts were returned for this email address. Check the email and try again.',
+          );
+        }
+
+        setAccounts(validAccounts);
+        setEmailVerified(true);
+        lastVerifiedEmail.current = cleanEmail;
+        setEmailVerificationMessage(
+          '✓ Email verification successful',
+        );
+
+        if (!silent) {
+          Alert.alert(
+            'Email verified',
+            'Your Smile account details have been retrieved. Select the account you want to use.',
+          );
+        }
+      } catch (error: any) {
+        if (requestId !== smileVerificationRequest.current) {
+          return;
+        }
+
+        setEmailVerified(false);
+        setAccounts([]);
+        setSelectedAccount(null);
+        lastVerifiedEmail.current = '';
+
+        const message =
+          error?.message ||
+          'Unable to verify your Smile email.';
+
+        setEmailVerificationMessage(message);
+
+        if (!silent) {
+          Alert.alert('Verification unsuccessful', message);
+        }
+      } finally {
+        if (requestId === smileVerificationRequest.current) {
+          setVerifyingEmail(false);
+        }
+      }
+    },
+    [apiRequest],
+  );
+
+  // AUTOMATIC SMILE EMAIL VERIFICATION
+
+  useEffect(() => {
+    if (provider !== 'SMILE') return;
+
     const cleanEmail = email.trim().toLowerCase();
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      Alert.alert(
-        'Invalid email',
-        'Enter the email address registered with Smile.',
-      );
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+      lastVerifiedEmail.current === cleanEmail
+    ) {
       return;
     }
 
-    try {
-      setVerifyingEmail(true);
-      setAccounts([]);
-      setSelectedAccount(null);
-      setEmailVerified(false);
-      setPlans([]);
-      setSelectedPlan(null);
+    const timer = setTimeout(() => {
+      verifySmileEmail(cleanEmail, true);
+    }, 800);
 
-      const data = await apiRequest(
-        '/internet/smile/verify',
-        'POST',
-        { email: cleanEmail },
-      );
+    return () => clearTimeout(timer);
+  }, [email, provider, verifySmileEmail]);
 
-      const returnedAccounts = Array.isArray(data.accounts)
-        ? data.accounts
-        : Array.isArray(data.data?.accounts)
-          ? data.data.accounts
-          : [];
-
-      const validAccounts = returnedAccounts
-        .map((account: any) => ({
-          accountId: String(
-            account.accountId ||
-              account.account_id ||
-              '',
-          ),
-          friendlyName: String(
-            account.friendlyName ||
-              account.friendly_name ||
-              account.accountId ||
-              'Smile Account',
-          ),
-        }))
-        .filter((account: SmileAccount) => account.accountId);
-
-      if (validAccounts.length === 0) {
-        throw new Error(
-          'No Smile accounts were returned for this email address. Check the email and try again.',
-        );
-      }
-
-      setAccounts(validAccounts);
-      setEmailVerified(true);
-
-      Alert.alert(
-        'Email verified',
-        'Your Smile account details have been retrieved. Select the account you want to use.',
-      );
-    } catch (error: any) {
-      Alert.alert(
-        'Verification unsuccessful',
-        error?.message || 'Unable to verify your Smile email.',
-      );
-    } finally {
-      setVerifyingEmail(false);
-    }
-  };
-
-  // --------------------------------------------------
   // LOAD INTERNET PLANS
-  // --------------------------------------------------
 
   const loadPlans = useCallback(async () => {
     if (provider === 'SMILE' && !selectedAccount) {
@@ -410,14 +491,13 @@ export default function InternetScreen({
       return;
     }
 
-    if (provider === 'SPECTRANET') {
-      const account = customerId.trim();
-
-      if (account.length < 6) {
-        setPlans([]);
-        setSelectedPlan(null);
-        return;
-      }
+    if (
+      provider === 'SPECTRANET' &&
+      customerId.trim().length < 6
+    ) {
+      setPlans([]);
+      setSelectedPlan(null);
+      return;
     }
 
     const currentRequest = ++plansRequest.current;
@@ -469,30 +549,43 @@ export default function InternetScreen({
     }
   }, [provider, selectedAccount, customerId, apiRequest]);
 
+  // Debounce Spectranet plan requests while the account number is typed.
+
   useEffect(() => {
-    if (
-      (provider === 'SMILE' && selectedAccount) ||
-      (provider === 'SPECTRANET' && customerId.trim().length >= 6)
-    ) {
-      loadPlans();
-    } else {
+    const canLoadPlans =
+      (provider === 'SMILE' && !!selectedAccount) ||
+      (provider === 'SPECTRANET' &&
+        customerId.trim().length >= 6);
+
+    if (!canLoadPlans) {
+      plansRequest.current += 1;
       setPlans([]);
       setSelectedPlan(null);
+      setLoadingPlans(false);
+      return;
     }
+
+    const timer = setTimeout(
+      () => {
+        loadPlans();
+      },
+      provider === 'SPECTRANET' ? 650 : 0,
+    );
+
+    return () => {
+      clearTimeout(timer);
+      plansRequest.current += 1;
+    };
   }, [provider, selectedAccount, customerId, loadPlans]);
 
-  // --------------------------------------------------
   // SELECT SMILE ACCOUNT
-  // --------------------------------------------------
 
   const chooseSmileAccount = (account: SmileAccount) => {
     setSelectedAccount(account);
     setSelectedPlan(null);
   };
 
-  // --------------------------------------------------
   // CONTINUE TO PIN
-  // --------------------------------------------------
 
   const handleContinue = () => {
     if (!authToken) {
@@ -516,7 +609,10 @@ export default function InternetScreen({
       return;
     }
 
-    if (provider === 'SPECTRANET' && selectedCustomerId.length < 6) {
+    if (
+      provider === 'SPECTRANET' &&
+      selectedCustomerId.length < 6
+    ) {
       Alert.alert(
         'Invalid account number',
         'Please enter your Spectranet account number.',
@@ -541,13 +637,14 @@ export default function InternetScreen({
     setPinModalVisible(true);
   };
 
-  // --------------------------------------------------
   // PURCHASE
-  // --------------------------------------------------
 
   const handlePurchase = async () => {
     if (transactionPin.length !== 4) {
-      Alert.alert('Invalid PIN', 'Enter your 4-digit transaction PIN.');
+      Alert.alert(
+        'Invalid PIN',
+        'Enter your 4-digit transaction PIN.',
+      );
       return;
     }
 
@@ -599,7 +696,7 @@ export default function InternetScreen({
       setProcessingVisible(false);
       setResultVisible(true);
     } catch (error: any) {
-      // A network error does not prove that the provider failed.
+      // An uncertain response is not treated as a confirmed failure.
       setTransactionResult({
         success: false,
         status: 'unknown',
@@ -621,9 +718,7 @@ export default function InternetScreen({
     }
   };
 
-  // --------------------------------------------------
   // REQUERY
-  // --------------------------------------------------
 
   const handleRequery = async () => {
     const reference = getTransactionReference(transactionResult);
@@ -678,9 +773,7 @@ export default function InternetScreen({
     }
   };
 
-  // --------------------------------------------------
   // UI
-  // --------------------------------------------------
 
   return (
     <SafeAreaView style={styles.container}>
@@ -739,9 +832,23 @@ export default function InternetScreen({
                   activeOpacity={0.75}
                 >
                   <View style={styles.providerIcon}>
-                    <Text style={styles.providerIconText}>
-                      {item === 'SMILE' ? 'S' : 'S'}
-                    </Text>
+                    {!logoErrors[item] ? (
+                      <Image
+                        source={{ uri: PROVIDER_LOGOS[item] }}
+                        style={styles.providerLogo}
+                        resizeMode="contain"
+                        onError={() =>
+                          setLogoErrors(previous => ({
+                            ...previous,
+                            [item]: true,
+                          }))
+                        }
+                      />
+                    ) : (
+                      <Text style={styles.providerIconText}>
+                        {item === 'SMILE' ? 'S' : 'S'}
+                      </Text>
+                    )}
                   </View>
 
                   <View style={styles.providerDetails}>
@@ -787,8 +894,12 @@ export default function InternetScreen({
                 placeholderTextColor="#A5AAA2"
                 value={email}
                 onChangeText={value => {
+                  smileVerificationRequest.current += 1;
+                  lastVerifiedEmail.current = '';
+
                   setEmail(value);
                   setEmailVerified(false);
+                  setEmailVerificationMessage('');
                   setAccounts([]);
                   setSelectedAccount(null);
                   setPlans([]);
@@ -805,7 +916,9 @@ export default function InternetScreen({
                   styles.verifyButton,
                   verifyingEmail && styles.disabledButton,
                 ]}
-                onPress={verifySmileEmail}
+                onPress={() =>
+                  verifySmileEmail(email, false)
+                }
                 disabled={verifyingEmail}
               >
                 {verifyingEmail ? (
@@ -817,9 +930,14 @@ export default function InternetScreen({
                 )}
               </TouchableOpacity>
 
-              {emailVerified && (
-                <Text style={styles.verifiedText}>
-                  ✓ Email verification successful
+              {!!emailVerificationMessage && (
+                <Text
+                  style={[
+                    styles.verifiedText,
+                    !emailVerified && styles.verificationError,
+                  ]}
+                >
+                  {emailVerificationMessage}
                 </Text>
               )}
             </View>
@@ -833,7 +951,8 @@ export default function InternetScreen({
                 <View style={styles.accountContainer}>
                   {accounts.map(account => {
                     const active =
-                      selectedAccount?.accountId === account.accountId;
+                      selectedAccount?.accountId ===
+                      account.accountId;
 
                     return (
                       <TouchableOpacity
@@ -903,7 +1022,9 @@ export default function InternetScreen({
           </>
         )}
 
-        {(selectedAccount || (provider === 'SPECTRANET' && customerId.trim().length >= 6)) && (
+        {(selectedAccount ||
+          (provider === 'SPECTRANET' &&
+            customerId.trim().length >= 6)) && (
           <>
             <Text style={styles.sectionTitle}>
               Contact Phone Number
@@ -921,6 +1042,7 @@ export default function InternetScreen({
                 keyboardType="phone-pad"
                 maxLength={11}
               />
+
               <Text style={styles.inputHint}>
                 Enter the phone number for your transaction notification.
               </Text>
@@ -1037,7 +1159,8 @@ export default function InternetScreen({
         <TouchableOpacity
           style={[
             styles.continueButton,
-            (!selectedPlan || !phone.trim()) && styles.disabledButton,
+            (!selectedPlan || !phone.trim()) &&
+              styles.disabledButton,
           ]}
           disabled={!selectedPlan || !phone.trim()}
           onPress={handleContinue}
@@ -1058,6 +1181,7 @@ export default function InternetScreen({
       </ScrollView>
 
       {/* TRANSACTION PIN */}
+
       <Modal
         visible={pinModalVisible}
         transparent={false}
@@ -1142,6 +1266,7 @@ export default function InternetScreen({
       </Modal>
 
       {/* PROCESSING */}
+
       <Modal
         visible={processingVisible}
         transparent={false}
@@ -1160,6 +1285,7 @@ export default function InternetScreen({
       </Modal>
 
       {/* RESULT */}
+
       <Modal
         visible={resultVisible}
         transparent
@@ -1280,9 +1406,7 @@ export default function InternetScreen({
   );
 }
 
-// ======================================================
 // STYLES
-// ======================================================
 
 const styles = StyleSheet.create({
   container: {
@@ -1380,6 +1504,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14,
+    overflow: 'hidden',
+  },
+  providerLogo: {
+    width: 42,
+    height: 42,
   },
   providerIconText: {
     color: GREEN,
@@ -1464,6 +1593,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     marginTop: 12,
+  },
+  verificationError: {
+    color: '#B42318',
   },
   accountContainer: {
     backgroundColor: WHITE,
