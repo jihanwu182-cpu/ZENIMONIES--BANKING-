@@ -1,194 +1,276 @@
+const {
+  generateRequestId,
+} = require('./vtpassService');
 
-const crypto = require('crypto');
 
 // ============================================================
 // ZENIMONIES BANKING
 // EDUCATION PAYMENT SERVICE
-// SOGO
-//
-// Supported:
-// - WAEC Registration
-// - WAEC Result Checker
-// - JAMB
+// VTpass
 // ============================================================
 
-const SOGO_BASE_URL = (
-  process.env.SOGO_API_BASE_URL ||
-  'https://sandbox.sogo.africa/v1'
-).replace(/\/+$/, '');
+const VTPASS_BASE_URL =
+  process.env.VTPASS_BASE_URL ||
+  'https://sandbox.vtpass.com';
 
-const SOGO_API_KEY = process.env.SOGO_API_KEY;
+const VTPASS_API_KEY =
+  process.env.VTPASS_API_KEY;
+
+const VTPASS_PUBLIC_KEY =
+  process.env.VTPASS_PUBLIC_KEY;
+
+const VTPASS_SECRET_KEY =
+  process.env.VTPASS_SECRET_KEY;
+
+
+// ============================================================
+// VTpass EDUCATION SERVICE IDs
+// ============================================================
 
 const EDUCATION_SERVICE_IDS = {
-  WAEC_REGISTRATION: 'waec-registration',
-  WAEC_RESULT: 'waec',
-  JAMB: 'jamb',
+  WAEC_REGISTRATION:
+    'waec-registration',
+
+  WAEC_RESULT:
+    'waec',
+
+  JAMB:
+    'jamb',
 };
 
-// ============================================================
-// REQUEST ID
-// ============================================================
-
-const generateRequestId = () => crypto.randomUUID();
 
 // ============================================================
 // CONFIGURATION
 // ============================================================
 
 const validateConfig = () => {
-  if (!SOGO_API_KEY) {
+  const missing = [];
+
+  if (!VTPASS_API_KEY) {
+    missing.push('VTPASS_API_KEY');
+  }
+
+  if (!VTPASS_PUBLIC_KEY) {
+    missing.push('VTPASS_PUBLIC_KEY');
+  }
+
+  if (!VTPASS_SECRET_KEY) {
+    missing.push('VTPASS_SECRET_KEY');
+  }
+
+  if (missing.length > 0) {
     const error = new Error(
-      'SOGO_API_KEY is not configured.'
+      `Missing VTpass environment variables: ${missing.join(', ')}`
     );
 
-    error.code = 'SOGO_CONFIGURATION_ERROR';
+    error.code =
+      'VTPASS_CONFIGURATION_ERROR';
+
     throw error;
   }
 };
+
 
 // ============================================================
 // NORMALIZE EDUCATION SERVICE
 // ============================================================
 
-const normalizeEducationService = (service) => {
-  if (!service) return null;
+const normalizeEducationService = (
+  service
+) => {
+  if (!service) {
+    return null;
+  }
 
-  const value = String(service)
-    .trim()
-    .toLowerCase();
+  const value =
+    String(service)
+      .trim()
+      .toLowerCase();
 
   const serviceMap = {
     'waec-registration':
       EDUCATION_SERVICE_IDS.WAEC_REGISTRATION,
 
-    waec_registration:
+    'waec_registration':
       EDUCATION_SERVICE_IDS.WAEC_REGISTRATION,
 
-    waec:
+    'waec':
       EDUCATION_SERVICE_IDS.WAEC_RESULT,
 
     'waec-result':
       EDUCATION_SERVICE_IDS.WAEC_RESULT,
 
-    waec_result:
+    'waec_result':
       EDUCATION_SERVICE_IDS.WAEC_RESULT,
 
-    jamb:
+    'jamb':
       EDUCATION_SERVICE_IDS.JAMB,
   };
 
   return serviceMap[value] || null;
 };
 
+
 // ============================================================
 // GET EDUCATION SERVICE ID
 // ============================================================
 
-const getEducationServiceId = (service) => {
-  const serviceId = normalizeEducationService(service);
+const getEducationServiceId = (
+  service
+) => {
+  const serviceId =
+    normalizeEducationService(
+      service
+    );
 
   if (!serviceId) {
     const error = new Error(
       'Unsupported education service.'
     );
 
-    error.code = 'UNSUPPORTED_EDUCATION_SERVICE';
+    error.code =
+      'UNSUPPORTED_EDUCATION_SERVICE';
+
     throw error;
   }
 
   return serviceId;
 };
 
-// ============================================================
-// MAP SOGO PROVIDER
-// ============================================================
-
-const getSogoProvider = (service) => {
-  const serviceId = getEducationServiceId(service);
-
-  return serviceId === EDUCATION_SERVICE_IDS.JAMB
-    ? 'jamb'
-    : 'waec';
-};
 
 // ============================================================
-// SOGO HTTP REQUEST
+// VTpass HTTP REQUEST
 // ============================================================
 
-const sogoRequest = async ({
+const vtpassRequest = async ({
   endpoint,
   method = 'GET',
   body = null,
-  idempotencyKey = null,
 }) => {
   validateConfig();
 
   const headers = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${SOGO_API_KEY}`,
+    Accept:
+      'application/json',
+
+    'Content-Type':
+      'application/json',
   };
 
-  if (idempotencyKey) {
-    headers['Idempotency-Key'] = idempotencyKey;
+
+  // ----------------------------------------------------------
+  // GET
+  // ----------------------------------------------------------
+
+  if (method === 'GET') {
+    headers['api-key'] =
+      VTPASS_API_KEY;
+
+    headers['public-key'] =
+      VTPASS_PUBLIC_KEY;
   }
 
-  const controller = new AbortController();
 
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 30000);
+  // ----------------------------------------------------------
+  // POST
+  // ----------------------------------------------------------
 
-  try {
-    const response = await fetch(
-      `${SOGO_BASE_URL}${endpoint}`,
-      {
-        method,
-        headers,
-        body: body !== null
-          ? JSON.stringify(body)
-          : undefined,
-        signal: controller.signal,
-      }
+  if (method === 'POST') {
+    headers['api-key'] =
+      VTPASS_API_KEY;
+
+    headers['secret-key'] =
+      VTPASS_SECRET_KEY;
+  }
+
+
+  const controller =
+    new AbortController();
+
+  const timeout =
+    setTimeout(
+      () => {
+        controller.abort();
+      },
+      30000
     );
 
-    const responseText = await response.text();
+
+  try {
+    const response =
+      await fetch(
+        `${VTPASS_BASE_URL}${endpoint}`,
+        {
+          method,
+
+          headers,
+
+          body:
+            body !== null
+              ? JSON.stringify(body)
+              : undefined,
+
+          signal:
+            controller.signal,
+        }
+      );
+
+
+    const text =
+      await response.text();
 
     let data;
 
+
     try {
-      data = responseText
-        ? JSON.parse(responseText)
-        : null;
+      data =
+        text
+          ? JSON.parse(text)
+          : null;
     } catch {
-      data = { raw: responseText };
+      data = {
+        raw: text,
+      };
     }
 
+
     if (!response.ok) {
-      const error = new Error(
-        data?.message ||
-        data?.error ||
-        `Sogo request failed with status ${response.status}.`
-      );
+      const error =
+        new Error(
+          data?.response_description ||
+            data?.message ||
+            `VTpass request failed with status ${response.status}.`
+        );
 
       error.code =
-        data?.code || 'SOGO_HTTP_ERROR';
+        'VTPASS_HTTP_ERROR';
 
-      error.status = response.status;
-      error.response = data;
+      error.status =
+        response.status;
+
+      error.response =
+        data;
 
       throw error;
     }
 
+
     return data;
 
   } catch (error) {
-    if (error?.name === 'AbortError') {
-      const timeoutError = new Error(
-        'Sogo request timed out. The transaction outcome must be checked before retrying.'
-      );
 
-      timeoutError.code = 'SOGO_TIMEOUT';
+    if (
+      error?.name ===
+      'AbortError'
+    ) {
+      const timeoutError =
+        new Error(
+          'VTpass request timed out.'
+        );
+
+      timeoutError.code =
+        'VTPASS_TIMEOUT';
+
       throw timeoutError;
     }
 
@@ -199,369 +281,461 @@ const sogoRequest = async ({
   }
 };
 
-// ============================================================
-// EXTRACT EDUCATION PLANS
-// ============================================================
-
-const extractPlans = (result) => {
-  const candidates = [
-    result?.data?.plans,
-    result?.plans,
-    result?.data?.variations,
-    result?.variations,
-    result?.data?.items,
-    result?.items,
-    result?.data,
-  ];
-
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) {
-      return candidate;
-    }
-  }
-
-  return [];
-};
 
 // ============================================================
 // GET EDUCATION VARIATIONS
 //
-// Sogo:
-// GET /v1/bills/education-plans
+// Used for services that have selectable products/options.
+//
+// Example:
+//
+// GET /api/education/variations?service=waec-registration
 // ============================================================
 
-const getEducationVariations = async (service) => {
-  const serviceId = getEducationServiceId(service);
-  const provider = getSogoProvider(service);
+const getEducationVariations =
+  async (service) => {
 
-  const result = await sogoRequest({
-    endpoint: '/bills/education-plans',
-    method: 'GET',
-  });
+    const serviceId =
+      getEducationServiceId(
+        service
+      );
 
-  const allPlans = extractPlans(result);
 
-  const variations = allPlans.filter((plan) => {
-    const planProvider = String(
-      plan?.provider ||
-      plan?.service ||
-      plan?.category ||
-      ''
-    ).trim().toLowerCase();
+    const result =
+      await vtpassRequest({
+        endpoint:
+          `/api/service-variations?serviceID=${encodeURIComponent(
+            serviceId
+          )}`,
 
-    // If Sogo does not include a provider field,
-    // retain the returned catalogue for compatibility.
-    if (!planProvider) return true;
+        method:
+          'GET',
+      });
 
-    return planProvider === provider;
-  });
 
-  return {
-    serviceID: serviceId,
-    provider,
-    variations,
-    responseDescription:
-      result?.message || null,
-    raw: result,
+    const variations =
+      result?.content?.variations ||
+      result?.content?.varations ||
+      [];
+
+
+    return {
+      serviceID:
+        serviceId,
+
+      variations,
+
+      responseDescription:
+        result?.response_description ||
+        null,
+
+      raw:
+        result,
+    };
   };
-};
+
 
 // ============================================================
 // VERIFY JAMB PROFILE
 //
-// Sogo:
-// POST /v1/bills/education/verify-jamb
+// VTpass requires JAMB profile verification before vending
+// a JAMB PIN.
 //
-// Required:
-// profile_id
+// We keep this separate from the actual purchase.
 // ============================================================
 
-const verifyJambProfile = async ({
-  profileId,
-  variationCode = null,
-  service = 'jamb',
-}) => {
-  const serviceId = getEducationServiceId(service);
+const verifyJambProfile =
+  async ({
+    profileId,
+    service = 'jamb',
+  }) => {
 
-  if (serviceId !== EDUCATION_SERVICE_IDS.JAMB) {
-    const error = new Error(
-      'JAMB profile verification is only available for JAMB.'
-    );
+    const serviceId =
+      getEducationServiceId(
+        service
+      );
 
-    error.code = 'INVALID_JAMB_SERVICE';
-    throw error;
-  }
 
-  const cleanProfileId = String(
-    profileId || ''
-  ).trim();
+    if (
+      serviceId !==
+      EDUCATION_SERVICE_IDS.JAMB
+    ) {
+      const error = new Error(
+        'JAMB profile verification is only available for JAMB.'
+      );
 
-  if (!cleanProfileId) {
-    const error = new Error(
-      'JAMB Profile ID is required.'
-    );
+      error.code =
+        'INVALID_JAMB_SERVICE';
 
-    error.code = 'JAMB_PROFILE_ID_REQUIRED';
-    throw error;
-  }
+      throw error;
+    }
 
-  const result = await sogoRequest({
-    endpoint: '/bills/education/verify-jamb',
-    method: 'POST',
-    body: {
-      profile_id: cleanProfileId,
-    },
-  });
 
-  return {
-    requestId: null,
-    serviceID: serviceId,
-    profileId: cleanProfileId,
-    variationCode,
-    response: result,
-  };
-};
+    const cleanProfileId =
+      String(
+        profileId || ''
+      )
+        .trim();
 
-// ============================================================
-// PURCHASE EDUCATION PRODUCT
-//
-// Sogo:
-// POST /v1/bills/education
-//
-// JAMB:
-// provider: jamb
-// profile_id: candidate profile ID
-//
-// WAEC:
-// provider: waec
-// service_type: result_checker or registration
-//
-// Both:
-// variation_code
-// amount
-// Idempotency-Key header
-// ============================================================
-
-const purchaseEducation = async ({
-  service,
-  billersCode = null,
-  profileId = null,
-  variationCode = null,
-  amount,
-  phone = null,
-  additionalFields = {},
-  requestId = null,
-}) => {
-  const serviceId = getEducationServiceId(service);
-  const provider = getSogoProvider(service);
-
-  const cleanVariationCode = String(
-    variationCode || ''
-  ).trim();
-
-  if (!cleanVariationCode) {
-    const error = new Error(
-      'Education variation code is required.'
-    );
-
-    error.code = 'EDUCATION_VARIATION_REQUIRED';
-    throw error;
-  }
-
-  const numericAmount = Number(amount);
-
-  if (
-    !Number.isFinite(numericAmount) ||
-    numericAmount <= 0
-  ) {
-    const error = new Error(
-      'A valid education payment amount is required.'
-    );
-
-    error.code = 'INVALID_EDUCATION_AMOUNT';
-    throw error;
-  }
-
-  // Reuse the ID saved in the local database.
-  // Generate one only for callers that do not supply it.
-  const cleanRequestId = String(
-    requestId || generateRequestId()
-  ).trim();
-
-  if (!cleanRequestId) {
-    const error = new Error(
-      'A valid Sogo idempotency key is required.'
-    );
-
-    error.code = 'REQUEST_ID_REQUIRED';
-    throw error;
-  }
-
-  const payload = {
-    provider,
-    variation_code: cleanVariationCode,
-    amount: numericAmount,
-  };
-
-  if (serviceId === EDUCATION_SERVICE_IDS.JAMB) {
-    const cleanProfileId = String(
-      profileId || billersCode || ''
-    ).trim();
 
     if (!cleanProfileId) {
       const error = new Error(
         'JAMB Profile ID is required.'
       );
 
-      error.code = 'JAMB_PROFILE_ID_REQUIRED';
+      error.code =
+        'JAMB_PROFILE_ID_REQUIRED';
+
       throw error;
     }
 
-    payload.profile_id = cleanProfileId;
 
-  } else {
-    const normalizedService = String(
-      additionalFields?.service_type ||
-      (
-        serviceId === EDUCATION_SERVICE_IDS.WAEC_REGISTRATION
-          ? 'registration'
-          : 'result_checker'
+    const requestId =
+      generateRequestId();
+
+
+    const result =
+      await vtpassRequest({
+        endpoint:
+          '/api/merchant-verify',
+
+        method:
+          'POST',
+
+        body: {
+          request_id:
+            requestId,
+
+          serviceID:
+            serviceId,
+
+          billersCode:
+            cleanProfileId,
+
+          type:
+            'jamb',
+        },
+      });
+
+
+    return {
+      requestId,
+
+      serviceID:
+        serviceId,
+
+      profileId:
+        cleanProfileId,
+
+      response:
+        result,
+    };
+  };
+
+
+// ============================================================
+// PURCHASE EDUCATION PRODUCT
+//
+// This is the common purchase method for:
+// - WAEC Registration
+// - WAEC Result Checker
+// - JAMB PIN
+//
+// The controller will decide what fields are required for
+// each product.
+// ============================================================
+
+const purchaseEducation =
+  async ({
+    service,
+    billersCode,
+    variationCode = null,
+    amount,
+    phone,
+    additionalFields = {},
+  }) => {
+
+    const serviceId =
+      getEducationServiceId(
+        service
+      );
+
+
+    const cleanBillersCode =
+      String(
+        billersCode || ''
       )
-    ).trim().toLowerCase();
+        .trim();
+
+
+    if (!cleanBillersCode) {
+      const error = new Error(
+        'Education customer reference is required.'
+      );
+
+      error.code =
+        'EDUCATION_BILLERS_CODE_REQUIRED';
+
+      throw error;
+    }
+
+
+    const numericAmount =
+      Number(amount);
+
 
     if (
-      !['registration', 'result_checker'].includes(
-        normalizedService
+      !Number.isFinite(
+        numericAmount
+      ) ||
+      numericAmount <= 0
+    ) {
+      const error = new Error(
+        'A valid education payment amount is required.'
+      );
+
+      error.code =
+        'INVALID_EDUCATION_AMOUNT';
+
+      throw error;
+    }
+
+
+    const cleanPhone =
+      phone
+        ? String(phone)
+            .replace(/\s+/g, '')
+            .trim()
+        : null;
+
+
+    if (
+      cleanPhone &&
+      !/^0\d{10}$/.test(
+        cleanPhone
       )
     ) {
       const error = new Error(
-        'Invalid WAEC service type.'
+        'A valid Nigerian phone number is required.'
       );
 
-      error.code = 'INVALID_WAEC_SERVICE_TYPE';
+      error.code =
+        'INVALID_PHONE_NUMBER';
+
       throw error;
     }
 
-    payload.service_type = normalizedService;
-  }
 
-  const result = await sogoRequest({
-    endpoint: '/bills/education',
-    method: 'POST',
-    body: payload,
-    idempotencyKey: cleanRequestId,
-  });
+    const requestId =
+      generateRequestId();
 
-  return {
-    requestId: cleanRequestId,
-    serviceID: serviceId,
-    provider,
-    billersCode:
-      serviceId === EDUCATION_SERVICE_IDS.JAMB
-        ? payload.profile_id
-        : null,
-    variationCode: cleanVariationCode,
-    amount: numericAmount,
-    phone,
-    response: result,
+
+    const payload = {
+      request_id:
+        requestId,
+
+      serviceID:
+        serviceId,
+
+      billersCode:
+        cleanBillersCode,
+
+      amount:
+        numericAmount,
+    };
+
+
+    // --------------------------------------------------------
+    // VARIATION CODE
+    // --------------------------------------------------------
+
+    if (variationCode) {
+      payload.variation_code =
+        String(
+          variationCode
+        );
+    }
+
+
+    // --------------------------------------------------------
+    // PHONE
+    // --------------------------------------------------------
+
+    if (cleanPhone) {
+      payload.phone =
+        cleanPhone;
+    }
+
+
+    // --------------------------------------------------------
+    // ADDITIONAL PROVIDER FIELDS
+    //
+    // These are deliberately added only when supplied.
+    // This keeps the service flexible for VTpass products
+    // that require extra fields.
+    // --------------------------------------------------------
+
+    if (
+      additionalFields &&
+      typeof additionalFields ===
+        'object'
+    ) {
+      Object.assign(
+        payload,
+        additionalFields
+      );
+    }
+
+
+    const result =
+      await vtpassRequest({
+        endpoint:
+          '/api/pay',
+
+        method:
+          'POST',
+
+        body:
+          payload,
+      });
+
+
+    return {
+      requestId,
+
+      serviceID:
+        serviceId,
+
+      billersCode:
+        cleanBillersCode,
+
+      variationCode:
+        variationCode
+          ? String(
+              variationCode
+            )
+          : null,
+
+      amount:
+        numericAmount,
+
+      phone:
+        cleanPhone,
+
+      response:
+        result,
+    };
   };
-};
+
 
 // ============================================================
 // REQUERY EDUCATION TRANSACTION
 //
-// Live:
-// GET /v1/transactions/{reference}?type=bill_payment
-//
-// Sandbox transactions are not persisted for lookup.
-// Use webhook and original purchase response.
+// Used when VTpass returns pending/unclear status.
 // ============================================================
 
-const requeryEducationTransaction = async (requestId) => {
-  const cleanRequestId = String(
-    requestId || ''
-  ).trim();
+const requeryEducationTransaction =
+  async (requestId) => {
 
-  if (!cleanRequestId) {
-    const error = new Error(
-      'Sogo transaction reference is required.'
-    );
+    if (!requestId) {
+      const error = new Error(
+        'VTpass request ID is required.'
+      );
 
-    error.code = 'REQUEST_ID_REQUIRED';
-    throw error;
-  }
+      error.code =
+        'REQUEST_ID_REQUIRED';
 
-  if (
-    SOGO_BASE_URL.includes('sandbox.sogo.africa')
-  ) {
-    const error = new Error(
-      'Sogo sandbox does not support transaction lookup. Use the purchase response and webhook status.'
-    );
+      throw error;
+    }
 
-    error.code = 'SOGO_SANDBOX_REQUERY_UNAVAILABLE';
-    throw error;
-  }
 
-  return sogoRequest({
-    endpoint:
-      `/transactions/${encodeURIComponent(cleanRequestId)}?type=bill_payment`,
-    method: 'GET',
-  });
-};
+    return vtpassRequest({
+      endpoint:
+        '/api/requery',
+
+      method:
+        'POST',
+
+      body: {
+        request_id:
+          String(
+            requestId
+          ),
+      },
+    });
+  };
+
 
 // ============================================================
 // GET PROVIDER STATUS
 // ============================================================
 
-const getEducationProviderStatus = (providerResponse) => {
-  const transaction =
-    providerResponse?.data?.transaction ||
-    providerResponse?.transaction ||
-    providerResponse?.data ||
-    providerResponse;
+const getEducationProviderStatus =
+  (providerResponse) => {
 
-  const status = String(
-    transaction?.status ||
-    transaction?.transaction_status ||
-    providerResponse?.status ||
-    ''
-  ).trim().toLowerCase();
+    const code =
+      String(
+        providerResponse?.code ||
+          providerResponse?.response_code ||
+          ''
+      ).trim();
 
-  if (
-    [
-      'completed',
-      'success',
-      'successful',
-    ].includes(status)
-  ) {
-    return 'completed';
-  }
 
-  if (
-    [
-      'pending',
-      'processing',
-      'initiated',
-    ].includes(status)
-  ) {
-    return 'pending';
-  }
+    const transactionStatus =
+      String(
+        providerResponse
+          ?.content
+          ?.transactions
+          ?.status ||
+          ''
+      )
+        .trim()
+        .toLowerCase();
 
-  if (
-    [
-      'failed',
-      'failure',
-      'cancelled',
-      'canceled',
-      'refunded',
-    ].includes(status)
-  ) {
+
+    // --------------------------------------------------------
+    // SUCCESS
+    // --------------------------------------------------------
+
+    if (
+      code === '000' &&
+      [
+        'delivered',
+        'completed',
+        'successful',
+      ].includes(
+        transactionStatus
+      )
+    ) {
+      return 'completed';
+    }
+
+
+    // --------------------------------------------------------
+    // PENDING
+    // --------------------------------------------------------
+
+    if (
+      code === '099' ||
+      [
+        'pending',
+        'initiated',
+        'processing',
+      ].includes(
+        transactionStatus
+      )
+    ) {
+      return 'pending';
+    }
+
+
+    // --------------------------------------------------------
+    // FAILED
+    // --------------------------------------------------------
+
     return 'failed';
-  }
+  };
 
-  // Unknown responses must not trigger a refund.
-  return 'pending';
-};
 
 // ============================================================
 // EXPORTS
@@ -570,14 +744,17 @@ const getEducationProviderStatus = (providerResponse) => {
 module.exports = {
   EDUCATION_SERVICE_IDS,
 
-  generateRequestId,
-
   normalizeEducationService,
+
   getEducationServiceId,
 
   getEducationVariations,
+
   verifyJambProfile,
+
   purchaseEducation,
+
   requeryEducationTransaction,
+
   getEducationProviderStatus,
 };
