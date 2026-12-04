@@ -6,60 +6,84 @@ const {
 } = require('../services/internetService');
 
 // ============================================================
-// ZENIMONIES — VTPASS INTERNET REQUERY
+// HELPERS
 // ============================================================
 
-const FINAL_FAILURE_CODES = new Set([
-  '010', '011', '012', '013', '016', '017', '018',
-  '021', '022', '023', '024', '027', '028', '030',
-  '034', '035', '040', '091',
-]);
-
 const FINAL_STATUSES = [
+  'completed',
   'failed',
   'cancelled',
   'refunded',
 ];
 
-// ============================================================
-// PROVIDER RESPONSE HELPERS
-// ============================================================
+const getUserId = (req) =>
+  req.user?.id || req.user?.user_id || null;
 
-const getTransactionStatus = (result) => {
-  const code = String(result?.code || '').trim();
+const getRawResponse = (result) =>
+  result?.response || result?.rawResponse || result || {};
 
-  const status = String(result?.status || '')
-    .trim()
-    .toLowerCase();
+const getProviderCode = (result) =>
+  String(
+    result?.code ??
+    getRawResponse(result)?.code ??
+    ''
+  ).trim();
+
+const getProviderStatus = (result) =>
+  String(
+    result?.transactionStatus ??
+    getRawResponse(result)?.content?.transactions?.status ??
+    getRawResponse(result)?.status ??
+    ''
+  ).trim().toLowerCase();
+
+const getResolvedStatus = (result) => {
+  const code = getProviderCode(result);
+  const status = getProviderStatus(result);
 
   if (code === '000' && status === 'delivered') {
     return 'completed';
   }
 
-  if (FINAL_FAILURE_CODES.has(code)) {
+  // Only refund when VTPass explicitly reports a final failure.
+  // Unknown codes and ambiguous responses remain processing.
+  if (
+    code &&
+    ['failed', 'failure'].includes(status)
+  ) {
     return 'failed';
   }
 
   return 'processing';
 };
 
-const getProviderMessage = (result) =>
-  result?.responseDescription ||
-  result?.rawResponse?.response_description ||
-  result?.rawResponse?.message ||
-  null;
+const getProviderMessage = (result) => {
+  const raw = getRawResponse(result);
 
-const getProviderReference = (result) =>
-  result?.providerTransactionId ||
-  result?.rawResponse?.content?.transactions?.transactionId ||
-  result?.rawResponse?.content?.transactions?.transaction_id ||
-  null;
+  return (
+    raw?.response_description ||
+    raw?.message ||
+    raw?.content?.transactions?.response_description ||
+    raw?.content?.transactions?.message ||
+    null
+  );
+};
+
+const getProviderReference = (result) => {
+  const raw = getRawResponse(result);
+
+  return (
+    raw?.content?.transactions?.transactionId ||
+    raw?.content?.transactions?.transaction_id ||
+    raw?.transactionId ||
+    raw?.transaction_id ||
+    null
+  );
+};
 
 const serializeResponse = (result) => {
   try {
-    return JSON.stringify(
-      result?.rawResponse || result || {}
-    );
+    return JSON.stringify(getRawResponse(result));
   } catch (_) {
     return JSON.stringify({
       message: 'Unable to serialize VTPass response.',
@@ -69,14 +93,11 @@ const serializeResponse = (result) => {
 
 // ============================================================
 // REQUERY INTERNET PAYMENT
-//
 // POST /api/internet/requery/:reference
 // ============================================================
 
 const requeryInternetPayment = async (req, res) => {
-  const userId =
-    req.user?.id ||
-    req.user?.user_id;
+  const userId = getUserId(req);
 
   const reference = String(
     req.params?.reference || ''
@@ -96,9 +117,9 @@ const requeryInternetPayment = async (req, res) => {
     });
   }
 
-  // ==========================================================
-  // STEP 1 — FIND CUSTOMER'S INTERNET TRANSACTION
-  // ==========================================================
+  // ----------------------------------------------------------
+  // STEP 1 — FIND THE CUSTOMER'S INTERNET TRANSACTION
+  // ----------------------------------------------------------
 
   let bill;
 
@@ -120,7 +141,8 @@ const requeryInternetPayment = async (req, res) => {
         EXISTS (
           SELECT 1
           FROM transactions rt
-          WHERE rt.reference = 'REF-' || bp.reference
+          WHERE
+            rt.reference = 'REF-' || bp.reference
             AND rt.type = 'internet_refund'
             AND rt.status = 'completed'
         ) AS refunded
@@ -160,22 +182,25 @@ const requeryInternetPayment = async (req, res) => {
     });
   }
 
-  // ==========================================================
-  // STEP 2 — CHECK FINAL TRANSACTION STATUS
-  // ==========================================================
+  // ----------------------------------------------------------
+  // STEP 2 — RETURN ALREADY RESOLVED TRANSACTIONS
+  // ----------------------------------------------------------
+
+  const alreadyRefunded =
+    bill.refunded === true ||
+    bill.refunded === 'true';
 
   if (
     FINAL_STATUSES.includes(bill.status) ||
-    bill.refunded === true ||
-    bill.refunded === 'true'
+    alreadyRefunded
   ) {
     return res.status(200).json({
       success: true,
       status: bill.status,
-      refunded: Boolean(bill.refunded),
       processing: false,
-      message: bill.refunded
-        ? 'Internet payment failed. Your wallet refund has already been recorded.'
+      refunded: alreadyRefunded,
+      message: alreadyRefunded
+        ? 'Your Internet wallet refund has already been recorded.'
         : 'This Internet transaction has already been resolved.',
       reference: bill.reference,
     });
@@ -187,14 +212,14 @@ const requeryInternetPayment = async (req, res) => {
       processing: true,
       status: 'processing',
       message:
-        'This Internet transaction does not have a saved VTPass request ID. Manual reconciliation is required.',
+        'This transaction has no saved VTPass request ID. Manual reconciliation is required.',
       reference: bill.reference,
     });
   }
 
-  // ==========================================================
-  // STEP 3 — QUERY ORIGINAL VTPASS TRANSACTION
-  // ==========================================================
+  // ----------------------------------------------------------
+  // STEP 3 — QUERY THE ORIGINAL VTPASS REQUEST
+  // ----------------------------------------------------------
 
   let providerResult;
 
@@ -213,17 +238,14 @@ const requeryInternetPayment = async (req, res) => {
       processing: true,
       status: bill.status,
       message:
-        'Your original Internet payment is being checked. Please do not submit another payment.',
+        'Your Internet payment is still being checked. Please do not submit another payment.',
       reference: bill.reference,
     });
   }
 
-  const providerCode = String(
-    providerResult?.code || ''
-  ).trim();
-
-  const resolvedStatus =
-    getTransactionStatus(providerResult);
+  const providerCode = getProviderCode(providerResult);
+  const providerStatus = getProviderStatus(providerResult);
+  const resolvedStatus = getResolvedStatus(providerResult);
 
   const providerReference =
     getProviderReference(providerResult);
@@ -241,14 +263,14 @@ const requeryInternetPayment = async (req, res) => {
       providerRequestId: bill.provider_request_id,
       previousStatus: bill.status,
       providerCode,
-      providerStatus: providerResult?.status || null,
+      providerStatus,
       resolvedStatus,
     })
   );
 
-  // ==========================================================
-  // STEP 4 — COMPLETE CONFIRMED PROVIDER DELIVERY
-  // ==========================================================
+  // ----------------------------------------------------------
+  // STEP 4 — CONFIRMED SUCCESS
+  // ----------------------------------------------------------
 
   if (resolvedStatus === 'completed') {
     const client = await pool.connect();
@@ -258,11 +280,7 @@ const requeryInternetPayment = async (req, res) => {
 
       const lockedResult = await client.query(
         `
-        SELECT
-          id,
-          account_id,
-          reference,
-          status
+        SELECT id, account_id, reference, status
         FROM bill_payments
         WHERE id = $1
         FOR UPDATE
@@ -278,16 +296,41 @@ const requeryInternetPayment = async (req, res) => {
 
       const currentBill = lockedResult.rows[0];
 
-      if (
-        FINAL_STATUSES.includes(currentBill.status)
-      ) {
+      if (FINAL_STATUSES.includes(currentBill.status)) {
         await client.query('COMMIT');
 
         return res.status(200).json({
           success: true,
           status: currentBill.status,
+          processing: false,
           message:
             'Internet transaction has already been resolved.',
+          reference: currentBill.reference,
+        });
+      }
+
+      const refundCheck = await client.query(
+        `
+        SELECT id
+        FROM transactions
+        WHERE
+          reference = $1
+          AND type = 'internet_refund'
+          AND status = 'completed'
+        LIMIT 1
+        `,
+        [`REF-${currentBill.reference}`]
+      );
+
+      if (refundCheck.rows.length > 0) {
+        await client.query('COMMIT');
+
+        return res.status(409).json({
+          success: false,
+          status: 'failed',
+          refunded: true,
+          message:
+            'A refund has already been recorded. Manual reconciliation is required before marking this payment successful.',
           reference: currentBill.reference,
         });
       }
@@ -303,12 +346,9 @@ const requeryInternetPayment = async (req, res) => {
           provider_response_message = $3,
           completed_at =
             COALESCE(completed_at, CURRENT_TIMESTAMP)
-        WHERE id = $4
-          AND status IN (
-            'processing',
-            'pending',
-            'completed'
-          )
+        WHERE
+          id = $4
+          AND status IN ('processing', 'pending')
         `,
         [
           providerReference,
@@ -328,10 +368,12 @@ const requeryInternetPayment = async (req, res) => {
         `
         UPDATE transactions
         SET status = 'completed'
-        WHERE reference = $1
+        WHERE
+          reference = $1
           AND type = 'internet_payment'
+          AND status IN ('processing', 'pending')
         `,
-        [bill.reference]
+        [currentBill.reference]
       );
 
       if (updateTransaction.rowCount !== 1) {
@@ -348,8 +390,8 @@ const requeryInternetPayment = async (req, res) => {
         processing: false,
         message:
           providerMessage ||
-          'Internet subscription payment completed successfully.',
-        reference: bill.reference,
+          'Internet subscription completed successfully.',
+        reference: currentBill.reference,
         provider_reference: providerReference,
       });
     } catch (error) {
@@ -367,7 +409,7 @@ const requeryInternetPayment = async (req, res) => {
         processing: true,
         status: 'processing',
         message:
-          'VTPass confirmed the Internet payment, but local confirmation is still being completed.',
+          'VTPass confirmed the subscription, but local confirmation is still being completed.',
         reference: bill.reference,
       });
     } finally {
@@ -375,9 +417,9 @@ const requeryInternetPayment = async (req, res) => {
     }
   }
 
-  // ==========================================================
-  // STEP 5 — REFUND CONFIRMED FAILURE ONLY
-  // ==========================================================
+  // ----------------------------------------------------------
+  // STEP 5 — CONFIRMED FAILURE AND REFUND
+  // ----------------------------------------------------------
 
   if (resolvedStatus === 'failed') {
     const client = await pool.connect();
@@ -408,31 +450,28 @@ const requeryInternetPayment = async (req, res) => {
 
       const currentBill = lockedResult.rows[0];
 
-      if (
-        ['completed', 'failed', 'cancelled', 'refunded']
-          .includes(currentBill.status)
-      ) {
+      if (FINAL_STATUSES.includes(currentBill.status)) {
         await client.query('COMMIT');
 
         return res.status(200).json({
           success: true,
           status: currentBill.status,
+          processing: false,
           message:
             'Internet transaction has already been resolved.',
-          reference: bill.reference,
+          reference: currentBill.reference,
         });
       }
 
       const refundReference =
-        `REF-${bill.reference}`;
-
-      // Check for an existing refund before crediting wallet.
+        `REF-${currentBill.reference}`;
 
       const existingRefund = await client.query(
         `
-        SELECT id
+        SELECT id, status
         FROM transactions
-        WHERE reference = $1
+        WHERE
+          reference = $1
           AND type = 'internet_refund'
         LIMIT 1
         `,
@@ -440,7 +479,13 @@ const requeryInternetPayment = async (req, res) => {
       );
 
       if (existingRefund.rows.length > 0) {
-        // An existing completed refund must not be credited again.
+        if (existingRefund.rows[0].status !== 'completed') {
+          throw new Error(
+            'An existing refund record is not completed. Manual reconciliation is required.'
+          );
+        }
+
+        // Never credit the wallet a second time.
         const updateBill = await client.query(
           `
           UPDATE bill_payments
@@ -450,11 +495,9 @@ const requeryInternetPayment = async (req, res) => {
               COALESCE($1, provider_reference),
             provider_response = $2::jsonb,
             provider_response_message = $3
-          WHERE id = $4
-            AND status IN (
-              'processing',
-              'pending'
-            )
+          WHERE
+            id = $4
+            AND status IN ('processing', 'pending')
           `,
           [
             providerReference,
@@ -474,10 +517,12 @@ const requeryInternetPayment = async (req, res) => {
           `
           UPDATE transactions
           SET status = 'failed'
-          WHERE reference = $1
+          WHERE
+            reference = $1
             AND type = 'internet_payment'
+            AND status IN ('processing', 'pending')
           `,
-          [bill.reference]
+          [currentBill.reference]
         );
 
         if (originalUpdate.rowCount !== 1) {
@@ -494,7 +539,7 @@ const requeryInternetPayment = async (req, res) => {
           refunded: true,
           message:
             'Internet payment failed. Your existing wallet refund has been recorded.',
-          reference: bill.reference,
+          reference: currentBill.reference,
         });
       }
 
@@ -506,8 +551,6 @@ const requeryInternetPayment = async (req, res) => {
       ) {
         throw new Error('Invalid Internet refund amount.');
       }
-
-      // Credit wallet inside the database transaction.
 
       const accountUpdate = await client.query(
         `
@@ -554,7 +597,7 @@ const requeryInternetPayment = async (req, res) => {
           currentBill.account_id,
           refundAmount,
           refundReference,
-          `Internet Subscription Refund - ${bill.reference}`,
+          `Internet Subscription Refund - ${currentBill.reference}`,
         ]
       );
 
@@ -567,11 +610,9 @@ const requeryInternetPayment = async (req, res) => {
             COALESCE($1, provider_reference),
           provider_response = $2::jsonb,
           provider_response_message = $3
-        WHERE id = $4
-          AND status IN (
-            'processing',
-            'pending'
-          )
+        WHERE
+          id = $4
+          AND status IN ('processing', 'pending')
         `,
         [
           providerReference,
@@ -591,10 +632,12 @@ const requeryInternetPayment = async (req, res) => {
         `
         UPDATE transactions
         SET status = 'failed'
-        WHERE reference = $1
+        WHERE
+          reference = $1
           AND type = 'internet_payment'
+          AND status IN ('processing', 'pending')
         `,
-        [bill.reference]
+        [currentBill.reference]
       );
 
       if (originalUpdate.rowCount !== 1) {
@@ -612,7 +655,7 @@ const requeryInternetPayment = async (req, res) => {
         message:
           providerMessage ||
           'Internet subscription failed. Your wallet has been refunded.',
-        reference: bill.reference,
+        reference: currentBill.reference,
       });
     } catch (error) {
       try {
@@ -637,25 +680,22 @@ const requeryInternetPayment = async (req, res) => {
     }
   }
 
-  // ==========================================================
+  // ----------------------------------------------------------
   // STEP 6 — PENDING OR UNKNOWN RESPONSE
-  // ==========================================================
+  // ----------------------------------------------------------
 
   try {
     await pool.query(
       `
       UPDATE bill_payments
       SET
-        status = 'processing',
         provider_reference =
           COALESCE($1, provider_reference),
         provider_response = $2::jsonb,
         provider_response_message = $3
-      WHERE id = $4
-        AND status IN (
-          'processing',
-          'pending'
-        )
+      WHERE
+        id = $4
+        AND status IN ('processing', 'pending')
       `,
       [
         providerReference,
@@ -666,7 +706,7 @@ const requeryInternetPayment = async (req, res) => {
     );
   } catch (error) {
     console.error(
-      'Unable to save pending Internet requery response:',
+      'Unable to save pending Internet response:',
       error.message
     );
   }
@@ -681,6 +721,10 @@ const requeryInternetPayment = async (req, res) => {
     reference: bill.reference,
   });
 };
+
+// ============================================================
+// EXPORTS
+// ============================================================
 
 module.exports = {
   requeryInternetPayment,
