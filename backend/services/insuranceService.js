@@ -1,7 +1,8 @@
+
 const crypto = require('crypto');
 
 // ============================================================
-// ZENIMONIES BANKING
+// ZENIMONIES
 // INSURANCE SERVICE
 // VTpass Integration
 // ============================================================
@@ -16,26 +17,40 @@ const VTPASS_BASE_URL =
 
 const INSURANCE_SERVICE_IDS = {
   MOTOR: 'ui-insure',
-  PERSONAL_ACCIDENT:
-    'personal-accident-insurance',
+  PERSONAL_ACCIDENT: 'personal-accident-insurance',
 };
 
 // ============================================================
-// VTpass AUTHENTICATION
+// AUTHENTICATION
 // ============================================================
-//
-// VTpass REST API:
-//
-// GET  -> api-key + public-key
-// POST -> api-key + secret-key
-//
-// IMPORTANT:
-// Do NOT use Basic Authentication here.
-//
 
-const getVtpassHeaders = (
-  method = 'GET'
-) => {
+// Motor insurance uses VTpass account Basic Authentication.
+const getMotorAuthHeaders = () => {
+  const email =
+    process.env.VTPASS_ACCOUNT_EMAIL;
+
+  const password =
+    process.env.VTPASS_ACCOUNT_PASSWORD;
+
+  if (!email || !password) {
+    throw new Error(
+      'VTpass motor insurance credentials are not configured. Check VTPASS_ACCOUNT_EMAIL and VTPASS_ACCOUNT_PASSWORD.'
+    );
+  }
+
+  const credentials = Buffer
+    .from(`${email}:${password}`)
+    .toString('base64');
+
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    Authorization: `Basic ${credentials}`,
+  };
+};
+
+// Personal Accident retains the existing API-key authentication.
+const getApiKeyHeaders = (method = 'GET') => {
   const apiKey =
     process.env.VTPASS_API_KEY;
 
@@ -57,27 +72,19 @@ const getVtpassHeaders = (
       .toUpperCase();
 
   const headers = {
-    'Content-Type':
-      'application/json',
-
-    Accept:
-      'application/json',
-
-    'api-key':
-      apiKey,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'api-key': apiKey,
   };
 
-  if (
-    normalizedMethod === 'GET'
-  ) {
+  if (normalizedMethod === 'GET') {
     if (!publicKey) {
       throw new Error(
         'VTPASS_PUBLIC_KEY is not configured.'
       );
     }
 
-    headers['public-key'] =
-      publicKey;
+    headers['public-key'] = publicKey;
   } else {
     if (!secretKey) {
       throw new Error(
@@ -85,11 +92,31 @@ const getVtpassHeaders = (
       );
     }
 
-    headers['secret-key'] =
-      secretKey;
+    headers['secret-key'] = secretKey;
   }
 
   return headers;
+};
+
+const getInsuranceHeaders = (
+  serviceID,
+  method = 'GET'
+) => {
+  if (
+    serviceID === INSURANCE_SERVICE_IDS.MOTOR
+  ) {
+    return getMotorAuthHeaders();
+  }
+
+  if (
+    serviceID === INSURANCE_SERVICE_IDS.PERSONAL_ACCIDENT
+  ) {
+    return getApiKeyHeaders(method);
+  }
+
+  throw new Error(
+    'Unsupported insurance service authentication.'
+  );
 };
 
 // ============================================================
@@ -100,48 +127,29 @@ const generateRequestId = () => {
   const now = new Date();
 
   const lagosTime =
-    new Intl.DateTimeFormat(
-      'en-GB',
-      {
-        timeZone:
-          'Africa/Lagos',
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Lagos',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
 
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-
-        hour12: false,
-      }
-    ).formatToParts(now);
-
-  const getPart = (
-    type
-  ) =>
+  const getPart = (type) =>
     lagosTime.find(
-      (part) =>
-        part.type === type
+      (part) => part.type === type
     )?.value || '';
 
-  const year =
-    getPart('year');
-
-  const month =
-    getPart('month');
-
-  const day =
-    getPart('day');
-
-  const hour =
-    getPart('hour');
-
-  const minute =
-    getPart('minute');
+  const year = getPart('year');
+  const month = getPart('month');
+  const day = getPart('day');
+  const hour = getPart('hour');
+  const minute = getPart('minute');
 
   const randomPart =
-    crypto
-      .randomBytes(6)
+    crypto.randomBytes(6)
       .toString('hex')
       .toUpperCase();
 
@@ -151,30 +159,11 @@ const generateRequestId = () => {
 // ============================================================
 // NORMALIZE PROVIDER STATUS
 // ============================================================
-//
-// VTpass code 000 means the transaction was processed,
-// but the actual transaction state is found in:
-//
-// content.transactions.status
-//
-// Examples:
-//
-// initiated
-// pending
-// delivered
-//
-// We normalize these into our internal statuses.
-//
 
-const normalizeProviderStatus = (
-  data
-) => {
+const normalizeProviderStatus = (data) => {
   const transactionStatus =
     String(
-      data?.content
-        ?.transactions
-        ?.status ||
-        ''
+      data?.content?.transactions?.status || ''
     )
       .trim()
       .toLowerCase();
@@ -182,84 +171,64 @@ const normalizeProviderStatus = (
   const responseCode =
     String(
       data?.code ||
-        data?.response_code ||
-        ''
-    )
-      .trim();
-
-  // ==========================================================
-  // DEFINITELY SUCCESSFUL
-  // ==========================================================
+      data?.response_code ||
+      ''
+    ).trim();
 
   if (
-    transactionStatus ===
-      'delivered' ||
-    transactionStatus ===
-      'successful' ||
-    transactionStatus ===
-      'success' ||
-    transactionStatus ===
-      'completed'
+    [
+      'delivered',
+      'successful',
+      'success',
+      'completed',
+    ].includes(transactionStatus)
   ) {
     return 'successful';
   }
 
-  // ==========================================================
-  // STILL PROCESSING
-  // ==========================================================
-
   if (
-    transactionStatus ===
-      'pending' ||
-    transactionStatus ===
-      'initiated' ||
-    transactionStatus ===
-      'processing' ||
+    [
+      'pending',
+      'initiated',
+      'processing',
+      'queued',
+      'unknown',
+    ].includes(transactionStatus) ||
     responseCode === '099' ||
     responseCode === '089'
   ) {
     return 'pending';
   }
 
-  // ==========================================================
-  // PROVIDER FAILED
-  // ==========================================================
-
   if (
-    responseCode === '016' ||
-    responseCode === '091' ||
-    responseCode === '010' ||
-    responseCode === '011' ||
-    responseCode === '012' ||
-    responseCode === '013' ||
-    responseCode === '014' ||
-    responseCode === '015' ||
-    responseCode === '017' ||
-    responseCode === '018' ||
-    responseCode === '032' ||
-    responseCode === '034' ||
-    responseCode === '035' ||
-    responseCode === '083'
+    [
+      '016',
+      '091',
+      '010',
+      '011',
+      '012',
+      '013',
+      '014',
+      '015',
+      '017',
+      '018',
+      '032',
+      '034',
+      '035',
+      '083',
+    ].includes(responseCode)
   ) {
     return 'failed';
   }
 
-  // ==========================================================
-  // CODE 000 WITHOUT A FINAL STATUS
-  //
-  // VTpass says code 000 means processed.
-  // If no final transaction status is available,
-  // do NOT prematurely mark it successful.
-  // Treat it as pending.
-  // ==========================================================
-
-  if (
-    responseCode === '000'
-  ) {
+  // A processed response without a final transaction status
+  // must not be treated as a confirmed failure.
+  if (responseCode === '000') {
     return 'pending';
   }
 
-  return 'failed';
+  // Unknown responses are kept pending for safe reconciliation.
+  return 'pending';
 };
 
 // ============================================================
@@ -268,64 +237,57 @@ const normalizeProviderStatus = (
 
 const vtpassRequest = async (
   endpoint,
-  options = {}
+  options = {},
+  serviceID
 ) => {
   const method =
-    String(
-      options?.method ||
-        'GET'
-    )
+    String(options?.method || 'GET')
       .trim()
       .toUpperCase();
 
-  const response =
-    await fetch(
-      `${VTPASS_BASE_URL}${endpoint}`,
-      {
-        ...options,
-
-        headers: {
-          ...getVtpassHeaders(
-            method
-          ),
-
-          ...(options.headers ||
-            {}),
-        },
-      }
+  const headers =
+    getInsuranceHeaders(
+      serviceID,
+      method
     );
 
-  const text =
+  const response = await fetch(
+    `${VTPASS_BASE_URL}${endpoint}`,
+    {
+      ...options,
+      headers: {
+        ...headers,
+        ...(options.headers || {}),
+      },
+    }
+  );
+
+  const responseText =
     await response.text();
 
   let data;
 
   try {
-    data =
-      text
-        ? JSON.parse(text)
-        : {};
+    data = responseText
+      ? JSON.parse(responseText)
+      : {};
   } catch {
     data = {
       response_description:
-        text ||
+        responseText ||
         'Invalid response from VTpass.',
     };
   }
 
   if (!response.ok) {
-    const error =
-      new Error(
-        data?.response_description ||
-          data?.message ||
-          `VTpass request failed with status ${response.status}.`
-      );
+    const error = new Error(
+      data?.response_description ||
+      data?.message ||
+      `VTpass request failed with status ${response.status}.`
+    );
 
-    error.status =
-      response.status;
-
-    error.response =
-      data;
+    error.status = response.status;
+    error.response = data;
 
     throw error;
   }
@@ -334,103 +296,67 @@ const vtpassRequest = async (
 };
 
 // ============================================================
-// NORMALIZE VTpass ARRAY RESPONSE
+// NORMALIZE VTPASS ARRAY RESPONSE
 // ============================================================
 
 const extractArray = (
   response,
   possibleKeys = []
 ) => {
-  // Response itself is an array.
-  if (
-    Array.isArray(response)
-  ) {
+  if (Array.isArray(response)) {
     return response;
   }
 
-  // Standard VTpass format.
-  if (
-    Array.isArray(
-      response?.content
-    )
-  ) {
+  if (Array.isArray(response?.content)) {
     return response.content;
   }
 
-  // Current sandbox insurance format.
   if (
-    Array.isArray(
-      response?.content?.original
-    )
+    Array.isArray(response?.content?.original)
   ) {
     return response.content.original;
   }
 
-  // Some responses may use data.
-  if (
-    Array.isArray(
-      response?.data
-    )
-  ) {
+  if (Array.isArray(response?.data)) {
     return response.data;
   }
 
-  // Some responses may use data.original.
   if (
-    Array.isArray(
-      response?.data?.original
-    )
+    Array.isArray(response?.data?.original)
   ) {
     return response.data.original;
   }
 
-  // Named arrays.
-  for (
-    const key of possibleKeys
-  ) {
+  for (const key of possibleKeys) {
     if (
-      Array.isArray(
-        response?.content?.[key]
-      )
+      Array.isArray(response?.content?.[key])
     ) {
       return response.content[key];
     }
 
     if (
       Array.isArray(
-        response?.content
-          ?.original?.[key]
+        response?.content?.original?.[key]
       )
     ) {
-      return response.content.original[
-        key
-      ];
+      return response.content.original[key];
     }
 
     if (
-      Array.isArray(
-        response?.data?.[key]
-      )
+      Array.isArray(response?.data?.[key])
     ) {
       return response.data[key];
     }
 
     if (
       Array.isArray(
-        response?.data
-          ?.original?.[key]
+        response?.data?.original?.[key]
       )
     ) {
-      return response.data.original[
-        key
-      ];
+      return response.data.original[key];
     }
 
-    if (
-      Array.isArray(
-        response?.[key]
-      )
-    ) {
+    if (Array.isArray(response?.[key])) {
       return response[key];
     }
   }
@@ -442,551 +368,420 @@ const extractArray = (
 // GET INSURANCE PLANS
 // ============================================================
 
-const getInsurancePlans =
-  async (
+const getInsurancePlans = async (serviceID) => {
+  if (
+    !Object.values(INSURANCE_SERVICE_IDS)
+      .includes(serviceID)
+  ) {
+    throw new Error(
+      'Unsupported insurance service.'
+    );
+  }
+
+  const data = await vtpassRequest(
+    `/api/service-variations?serviceID=${encodeURIComponent(serviceID)}`,
+    {
+      method: 'GET',
+    },
     serviceID
-  ) => {
-    if (
-      !Object.values(
-        INSURANCE_SERVICE_IDS
-      ).includes(
-        serviceID
-      )
-    ) {
-      throw new Error(
-        'Unsupported insurance service.'
-      );
-    }
+  );
 
-    const data =
-      await vtpassRequest(
-        `/api/service-variations?serviceID=${encodeURIComponent(
-          serviceID
-        )}`,
-        {
-          method: 'GET',
-        }
-      );
+  const variations = extractArray(
+    data,
+    ['variations', 'varations']
+  );
 
-    const variations =
-      extractArray(
-        data,
-        [
-          'variations',
-          'varations',
-        ]
-      );
+  return {
+    responseCode: data?.code || null,
 
-    return {
-      responseCode:
-        data?.code ||
-        null,
+    responseDescription:
+      data?.response_description || null,
 
-      responseDescription:
-        data?.response_description ||
-        null,
+    content: {
+      serviceID,
+      variations,
+    },
 
-      content: {
-        serviceID,
-        variations,
-      },
-
-      raw:
-        data,
-    };
+    raw: data,
   };
+};
 
 // ============================================================
 // GET MOTOR INSURANCE OPTIONS
 // ============================================================
 
-const getMotorInsuranceOptions =
-  async () => {
-    const [
-      colors,
-      engineCapacities,
-      states,
-      brands,
-    ] =
-      await Promise.all([
-        vtpassRequest(
-          '/api/universal-insurance/options/color',
-          {
-            method:
-              'GET',
-          }
-        ),
+const getMotorInsuranceOptions = async () => {
+  const serviceID =
+    INSURANCE_SERVICE_IDS.MOTOR;
 
-        vtpassRequest(
-          '/api/universal-insurance/options/engine-capacity',
-          {
-            method:
-              'GET',
-          }
-        ),
+  const [
+    colors,
+    engineCapacities,
+    states,
+    brands,
+  ] = await Promise.all([
+    vtpassRequest(
+      '/api/universal-insurance/options/color',
+      { method: 'GET' },
+      serviceID
+    ),
 
-        vtpassRequest(
-          '/api/universal-insurance/options/state',
-          {
-            method:
-              'GET',
-          }
-        ),
+    vtpassRequest(
+      '/api/universal-insurance/options/engine-capacity',
+      { method: 'GET' },
+      serviceID
+    ),
 
-        vtpassRequest(
-          '/api/universal-insurance/options/brand',
-          {
-            method:
-              'GET',
-          }
-        ),
-      ]);
+    vtpassRequest(
+      '/api/universal-insurance/options/state',
+      { method: 'GET' },
+      serviceID
+    ),
 
-    const normalizedColors =
-      extractArray(
-        colors
-      );
+    vtpassRequest(
+      '/api/universal-insurance/options/brand',
+      { method: 'GET' },
+      serviceID
+    ),
+  ]);
 
-    const normalizedEngineCapacities =
-      extractArray(
-        engineCapacities
-      );
+  const normalizedColors =
+    extractArray(colors);
 
-    const normalizedStates =
-      extractArray(
-        states
-      );
+  const normalizedEngineCapacities =
+    extractArray(engineCapacities);
 
-    const normalizedBrands =
-      extractArray(
-        brands
-      );
+  const normalizedStates =
+    extractArray(states);
 
-    console.log(
-      'ZENIMONIES INSURANCE OPTIONS:',
-      {
-        colors:
-          normalizedColors.length,
+  const normalizedBrands =
+    extractArray(brands);
 
-        engineCapacities:
-          normalizedEngineCapacities.length,
+  console.log(
+    'ZENIMONIES INSURANCE OPTIONS:',
+    {
+      colors: normalizedColors.length,
+      engineCapacities:
+        normalizedEngineCapacities.length,
+      states: normalizedStates.length,
+      brands: normalizedBrands.length,
+    }
+  );
 
-        states:
-          normalizedStates.length,
-
-        brands:
-          normalizedBrands.length,
-      }
+  const deltaState =
+    normalizedStates.find(
+      (state) =>
+        String(state?.StateName || '')
+          .toLowerCase() === 'delta'
     );
 
-    const deltaState =
-      normalizedStates.find(
-        (state) =>
-          String(
-            state?.StateName ||
-              ''
-          ).toLowerCase() ===
-          'delta'
-      );
+  if (deltaState) {
+    console.log(
+      'ZENIMONIES DELTA STATE:',
+      JSON.stringify(deltaState, null, 2)
+    );
+  }
 
-    if (deltaState) {
-      console.log(
-        'ZENIMONIES DELTA STATE FROM VTpass:',
-        JSON.stringify(
-          deltaState,
-          null,
-          2
-        )
-      );
-    }
-
-    return {
-      colors:
-        normalizedColors,
-
-      engineCapacities:
-        normalizedEngineCapacities,
-
-      states:
-        normalizedStates,
-
-      brands:
-        normalizedBrands,
-    };
+  return {
+    colors: normalizedColors,
+    engineCapacities:
+      normalizedEngineCapacities,
+    states: normalizedStates,
+    brands: normalizedBrands,
   };
+};
 
 // ============================================================
 // GET LOCAL GOVERNMENT AREAS
 // ============================================================
 
-const getMotorInsuranceLgas =
-  async (
-    stateCode
-  ) => {
-    if (!stateCode) {
-      throw new Error(
-        'State code is required.'
-      );
+const getMotorInsuranceLgas = async (stateCode) => {
+  if (!stateCode) {
+    throw new Error(
+      'State code is required.'
+    );
+  }
+
+  const cleanStateCode =
+    String(stateCode).trim();
+
+  const endpoint =
+    `/api/universal-insurance/options/lga/${encodeURIComponent(cleanStateCode)}`;
+
+  console.log(
+    'ZENIMONIES INSURANCE LGA REQUEST:',
+    {
+      baseUrl: VTPASS_BASE_URL,
+      stateCode: cleanStateCode,
+      endpoint,
     }
+  );
 
-    const cleanStateCode =
-      String(
-        stateCode
-      ).trim();
+  const data = await vtpassRequest(
+    endpoint,
+    { method: 'GET' },
+    INSURANCE_SERVICE_IDS.MOTOR
+  );
 
-    const endpoint =
-      `/api/universal-insurance/options/lga/${encodeURIComponent(
-        cleanStateCode
-      )}`;
+  console.log(
+    'ZENIMONIES VTpass LGA RESPONSE:',
+    JSON.stringify(data, null, 2)
+  );
 
+  const lgas = extractArray(
+    data,
+    [
+      'lgas',
+      'LGAs',
+      'localGovernmentAreas',
+      'local_government_areas',
+    ]
+  );
+
+  console.log(
+    'ZENIMONIES LGA COUNT:',
+    lgas.length
+  );
+
+  if (lgas.length > 0) {
     console.log(
-      '============================================================'
+      'ZENIMONIES FIRST LGA:',
+      JSON.stringify(lgas[0], null, 2)
     );
-
-    console.log(
-      'ZENIMONIES INSURANCE LGA REQUEST'
-    );
-
-    console.log(
-      'VTPASS BASE URL:',
-      VTPASS_BASE_URL
-    );
-
-    console.log(
-      'STATE CODE:',
+  } else {
+    console.warn(
+      'ZENIMONIES: VTpass returned no LGAs for state:',
       cleanStateCode
     );
+  }
 
-    console.log(
-      'VTPASS LGA ENDPOINT:',
-      endpoint
-    );
-
-    console.log(
-      '============================================================'
-    );
-
-    const data =
-      await vtpassRequest(
-        endpoint,
-        {
-          method:
-            'GET',
-        }
-      );
-
-    console.log(
-      'ZENIMONIES VTpass LGA RAW RESPONSE:',
-      JSON.stringify(
-        data,
-        null,
-        2
-      )
-    );
-
-    const lgas =
-      extractArray(
-        data,
-        [
-          'lgas',
-          'LGAs',
-          'localGovernmentAreas',
-          'local_government_areas',
-        ]
-      );
-
-    console.log(
-      'ZENIMONIES LGA COUNT:',
-      lgas.length
-    );
-
-    if (
-      lgas.length > 0
-    ) {
-      console.log(
-        'ZENIMONIES FIRST LGA:',
-        JSON.stringify(
-          lgas[0],
-          null,
-          2
-        )
-      );
-    } else {
-      console.warn(
-        'ZENIMONIES WARNING: VTpass returned ZERO LGAs for state:',
-        cleanStateCode
-      );
-    }
-
-    return lgas;
-  };
+  return lgas;
+};
 
 // ============================================================
 // GET VEHICLE MODELS
 // ============================================================
 
-const getMotorInsuranceModels =
-  async (
-    vehicleMakeCode
-  ) => {
-    if (!vehicleMakeCode) {
-      throw new Error(
-        'Vehicle make code is required.'
-      );
-    }
-
-    const data =
-      await vtpassRequest(
-        `/api/universal-insurance/options/model/${encodeURIComponent(
-          vehicleMakeCode
-        )}`,
-        {
-          method:
-            'GET',
-        }
-      );
-
-    const models =
-      extractArray(
-        data,
-        [
-          'models',
-          'vehicleModels',
-        ]
-      );
-
-    console.log(
-      'ZENIMONIES VEHICLE MODEL COUNT:',
-      models.length
+const getMotorInsuranceModels = async (
+  vehicleMakeCode
+) => {
+  if (!vehicleMakeCode) {
+    throw new Error(
+      'Vehicle make code is required.'
     );
+  }
 
-    return models;
-  };
+  const data = await vtpassRequest(
+    `/api/universal-insurance/options/model/${encodeURIComponent(vehicleMakeCode)}`,
+    { method: 'GET' },
+    INSURANCE_SERVICE_IDS.MOTOR
+  );
+
+  const models = extractArray(
+    data,
+    ['models', 'vehicleModels']
+  );
+
+  console.log(
+    'ZENIMONIES VEHICLE MODEL COUNT:',
+    models.length
+  );
+
+  return models;
+};
 
 // ============================================================
 // PURCHASE INSURANCE
 // ============================================================
 
-const purchaseInsurance =
-  async (
-    payload
-  ) => {
-    if (
-      !payload ||
-      typeof payload !==
-        'object'
-    ) {
-      throw new Error(
-        'Insurance purchase payload is required.'
-      );
-    }
+const purchaseInsurance = async (payload) => {
+  if (
+    !payload ||
+    typeof payload !== 'object'
+  ) {
+    throw new Error(
+      'Insurance purchase payload is required.'
+    );
+  }
 
-    if (
-      !payload.serviceID
-    ) {
-      throw new Error(
-        'Insurance service ID is required.'
-      );
-    }
+  const serviceID = payload.serviceID;
 
-    if (
-      !payload.variation_code
-    ) {
-      throw new Error(
-        'Insurance variation code is required.'
-      );
-    }
+  if (
+    !Object.values(INSURANCE_SERVICE_IDS)
+      .includes(serviceID)
+  ) {
+    throw new Error(
+      'Unsupported insurance service ID.'
+    );
+  }
 
-    const requestId =
-      payload.request_id ||
-      generateRequestId();
+  if (!payload.variation_code) {
+    throw new Error(
+      'Insurance variation code is required.'
+    );
+  }
 
-    const vtpassPayload =
-      {
-        ...payload,
+  const requestId =
+    payload.request_id ||
+    generateRequestId();
 
-        request_id:
-          requestId,
-      };
-
-    // Never send the user's
-    // transaction PIN to VTpass.
-    delete vtpassPayload.transaction_pin;
-
-    const data =
-      await vtpassRequest(
-        '/api/pay',
-        {
-          method:
-            'POST',
-
-          body:
-            JSON.stringify(
-              vtpassPayload
-            ),
-        }
-      );
-
-    return {
-      requestId,
-
-      responseCode:
-        data?.code ||
-        data?.response_code ||
-        null,
-
-      responseDescription:
-        data?.response_description ||
-        null,
-
-      status:
-        normalizeProviderStatus(
-          data
-        ),
-
-      transactionId:
-        data?.content
-          ?.transactions
-          ?.transactionId ||
-        data?.content
-          ?.transactionId ||
-        null,
-
-      purchasedCode:
-        data?.purchased_code ||
-        data?.content
-          ?.transactions
-          ?.purchased_code ||
-        data?.content
-          ?.purchased_code ||
-        null,
-
-      certificateUrl:
-        data?.certUrl ||
-        data?.content
-          ?.transactions
-          ?.certUrl ||
-        data?.content
-          ?.certUrl ||
-        null,
-
-      content:
-        data?.content ||
-        null,
-
-      raw:
-        data,
-    };
+  const vtpassPayload = {
+    ...payload,
+    request_id: requestId,
   };
+
+  // Never send the customer's transaction PIN to VTpass.
+  delete vtpassPayload.transaction_pin;
+
+  const data = await vtpassRequest(
+    '/api/pay',
+    {
+      method: 'POST',
+      body: JSON.stringify(vtpassPayload),
+    },
+    serviceID
+  );
+
+  return {
+    requestId,
+
+    responseCode:
+      data?.code ||
+      data?.response_code ||
+      null,
+
+    responseDescription:
+      data?.response_description ||
+      null,
+
+    status:
+      normalizeProviderStatus(data),
+
+    transactionId:
+      data?.content?.transactions?.transactionId ||
+      data?.content?.transactionId ||
+      null,
+
+    purchasedCode:
+      data?.purchased_code ||
+      data?.content?.transactions?.purchased_code ||
+      data?.content?.purchased_code ||
+      null,
+
+    certificateUrl:
+      data?.certUrl ||
+      data?.content?.transactions?.certUrl ||
+      data?.content?.certUrl ||
+      null,
+
+    content: data?.content || null,
+    raw: data,
+  };
+};
 
 // ============================================================
 // REQUERY INSURANCE
 // ============================================================
 
-const requeryInsurance =
-  async (
-    requestId
-  ) => {
-    if (!requestId) {
-      throw new Error(
-        'Request ID is required for requery.'
-      );
-    }
+// serviceID is optional for backward compatibility.
+// The controller should pass the actual service ID so that
+// motor requery uses Basic Auth and Personal Accident uses
+// API-key authentication.
 
-    const data =
-      await vtpassRequest(
-        '/api/requery',
-        {
-          method:
-            'POST',
-
-          body:
-            JSON.stringify({
-              request_id:
-                requestId,
-            }),
-        }
-      );
-
-    console.log(
-      'ZENIMONIES VTpass INSURANCE REQUERY RESPONSE:',
-      JSON.stringify(
-        {
-          code:
-            data?.code ||
-            data?.response_code ||
-            null,
-
-          response_description:
-            data?.response_description ||
-            null,
-
-          transaction_status:
-            data?.content
-              ?.transactions
-              ?.status ||
-            null,
-
-          requestId:
-            data?.requestId ||
-            requestId,
-        },
-        null,
-        2
-      )
+const requeryInsurance = async (
+  requestId,
+  serviceID = INSURANCE_SERVICE_IDS.PERSONAL_ACCIDENT
+) => {
+  if (!requestId) {
+    throw new Error(
+      'Request ID is required for requery.'
     );
+  }
 
-    return {
-      requestId,
+  if (
+    !Object.values(INSURANCE_SERVICE_IDS)
+      .includes(serviceID)
+  ) {
+    throw new Error(
+      'Unsupported insurance service for requery.'
+    );
+  }
 
-      responseCode:
-        data?.code ||
-        data?.response_code ||
-        null,
+  const data = await vtpassRequest(
+    '/api/requery',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        request_id: requestId,
+      }),
+    },
+    serviceID
+  );
 
-      responseDescription:
-        data?.response_description ||
-        null,
+  console.log(
+    'ZENIMONIES VTpass INSURANCE REQUERY:',
+    JSON.stringify(
+      {
+        code:
+          data?.code ||
+          data?.response_code ||
+          null,
 
-      status:
-        normalizeProviderStatus(
-          data
-        ),
+        response_description:
+          data?.response_description ||
+          null,
 
-      transactionId:
-        data?.content
-          ?.transactions
-          ?.transactionId ||
-        data?.content
-          ?.transactionId ||
-        null,
+        transaction_status:
+          data?.content?.transactions?.status ||
+          null,
 
-      purchasedCode:
-        data?.purchased_code ||
-        data?.content
-          ?.transactions
-          ?.purchased_code ||
-        data?.content
-          ?.purchased_code ||
-        null,
+        requestId:
+          data?.requestId ||
+          requestId,
 
-      certificateUrl:
-        data?.certUrl ||
-        data?.content
-          ?.transactions
-          ?.certUrl ||
-        data?.content
-          ?.certUrl ||
-        null,
+        serviceID,
+      },
+      null,
+      2
+    )
+  );
 
-      content:
-        data?.content ||
-        null,
+  return {
+    requestId,
 
-      raw:
-        data,
-    };
+    responseCode:
+      data?.code ||
+      data?.response_code ||
+      null,
+
+    responseDescription:
+      data?.response_description ||
+      null,
+
+    status:
+      normalizeProviderStatus(data),
+
+    transactionId:
+      data?.content?.transactions?.transactionId ||
+      data?.content?.transactionId ||
+      null,
+
+    purchasedCode:
+      data?.purchased_code ||
+      data?.content?.transactions?.purchased_code ||
+      data?.content?.purchased_code ||
+      null,
+
+    certificateUrl:
+      data?.certUrl ||
+      data?.content?.transactions?.certUrl ||
+      data?.content?.certUrl ||
+      null,
+
+    content: data?.content || null,
+    raw: data,
   };
+};
 
 // ============================================================
 // EXPORTS
