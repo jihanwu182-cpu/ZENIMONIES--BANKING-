@@ -29,6 +29,8 @@ const accountRoutes = require('./routes/account');
 const billsRoutes = require('./routes/bills');
 const internetBillsRoutes =
   require('./routes/internetBills');
+const internetRoutes =
+  require('./routes/internetRoutes');
 const transferRoutes = require('./routes/transfer');
 const dataRoutes = require('./routes/data');
 const airtimeRoutes = require('./routes/airtime');
@@ -288,6 +290,14 @@ app.use(
   '/api/insurance', 
     insuranceRoutes
   );
+// ============================================================
+// INTERNET SUBSCRIPTIONS — SMILE AND SPECTRANET
+// ============================================================
+
+app.use(
+  '/api/internet',
+  internetRoutes
+);
 // ============================================================
 // BENEFICIARIES
 // ============================================================
