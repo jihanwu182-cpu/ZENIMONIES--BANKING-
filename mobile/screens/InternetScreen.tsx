@@ -54,9 +54,10 @@ const API_BASE = 'https://zenimonies-banking.onrender.com/api';
 // Hosted logo images. Text fallbacks appear if an image cannot load.
 const PROVIDER_LOGOS = {
   SMILE:
-    'https://img.logo.dev/smile.com.ng?token=pk_CZeihPN_TrqRBIQ1KAv4yQ',
+    'https://cdn.brandfetch.io/idPXCbc6PG/w/390/h/100/theme/dark/logo.png?c=1bxid64Mup7aczewSAYMX&t=1790862813685',
+
   SPECTRANET:
-    'https://img.logo.dev/spectranet.com.ng?token=pk_CZeihPN_TrqRBIQ1KAv4yQ',
+    'https://cdn.brandfetch.io/idDwOc7QC0/w/1395/h/569/theme/dark/logo.png?c=1bxid64Mup7aczewSAYMX&t=1782810938647',
 };
 
 const GREEN = '#00843D';
@@ -831,26 +832,30 @@ export default function InternetScreen({
                   onPress={() => selectProvider(item)}
                   activeOpacity={0.75}
                 >
-                  <View style={styles.providerIcon}>
-                    {!logoErrors[item] ? (
-                      <Image
-                        source={{ uri: PROVIDER_LOGOS[item] }}
-                        style={styles.providerLogo}
-                        resizeMode="contain"
-                        onError={() =>
-                          setLogoErrors(previous => ({
-                            ...previous,
-                            [item]: true,
-                          }))
-                        }
-                      />
-                    ) : (
-                      <Text style={styles.providerIconText}>
-                        {item === 'SMILE' ? 'S' : 'S'}
-                      </Text>
-                    )}
-                  </View>
-
+                <View style={styles.providerIcon}>
+  {!logoErrors[item] ? (
+    <Image
+      source={{ uri: PROVIDER_LOGOS[item] }}
+      style={[
+        styles.providerLogo,
+        item === 'SMILE'
+          ? styles.smileLogo
+          : styles.spectranetLogo,
+      ]}
+      resizeMode="contain"
+      onError={() =>
+        setLogoErrors(previous => ({
+          ...previous,
+          [item]: true,
+        }))
+      }
+    />
+  ) : (
+    <Text style={styles.providerIconText}>
+      {item === 'SMILE' ? 'S' : 'S'}
+    </Text>
+  )}
+</View>
                   <View style={styles.providerDetails}>
                     <Text style={styles.providerName}>
                       {item === 'SMILE' ? 'Smile' : 'Spectranet'}
@@ -1497,23 +1502,35 @@ const styles = StyleSheet.create({
     backgroundColor: '#F2F8EF',
   },
   providerIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: LIGHT_GREEN,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 14,
-    overflow: 'hidden',
-  },
-  providerLogo: {
-    width: 42,
-    height: 42,
-  },
-  providerIconText: {
-    color: GREEN,
-    fontSize: 24,
-    fontWeight: '900',
+  width: 130,
+  height: 58,
+  borderRadius: 10,
+  backgroundColor: WHITE,
+  justifyContent: 'center',
+  alignItems: 'center',
+  marginRight: 14,
+  overflow: 'hidden',
+},
+
+providerLogo: {
+  width: '100%',
+  height: '100%',
+},
+
+smileLogo: {
+  width: 126,
+  height: 42,
+},
+
+spectranetLogo: {
+  width: 126,
+  height: 52,
+},
+
+providerIconText: {
+  color: GREEN,
+  fontSize: 24,
+  fontWeight: '900',
   },
   providerDetails: {
     flex: 1,
