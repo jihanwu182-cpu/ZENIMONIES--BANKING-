@@ -2950,7 +2950,6 @@ if (screen === 'other-bills' && session) {
       <OtherBillsScreen
         onBack={() => setScreen('bills')}
         onEducationPress={() => setScreen('education')}
-        }}
         onInsurancePress={() => {
           Alert.alert(
             'Insurance',
