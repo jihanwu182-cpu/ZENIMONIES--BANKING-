@@ -46,6 +46,7 @@ import ElectricityScreen from './screens/ElectricityScreen';
 import InternetScreen from './screens/InternetScreen';
 import TVScreen from './screens/TVScreen';
 import BillsScreen from './screens/BillsScreen';
+import OtherBillsScreen from './screens/OtherBillsScreen';
 import InternalTransferScreen from './screens/InternalTransferScreen';
 import TransferReviewScreen from './screens/TransferReviewScreen';
 import TransferSuccessScreen from './screens/TransferSuccessScreen';
@@ -2932,6 +2933,33 @@ if (screen === 'bills' && session) {
         onElectricityPress={() => setScreen('electricity')}
         onInternetPress={() => setScreen('internet')}
         onOtherBillsPress={() => setScreen('other-bills')}
+      />
+    </SafeAreaView>
+  );
+}
+  // ======================================================
+// OTHER BILLS
+// ======================================================
+
+if (screen === 'other-bills' && session) {
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
+
+      <OtherBillsScreen
+        onBack={() => setScreen('bills')}
+        onEducationPress={() => {
+          Alert.alert(
+            'Education',
+            'The Education screen is coming next.'
+          );
+        }}
+        onInsurancePress={() => {
+          Alert.alert(
+            'Insurance',
+            'The Insurance screen is coming next.'
+          );
+        }}
       />
     </SafeAreaView>
   );
