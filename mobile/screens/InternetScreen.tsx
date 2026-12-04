@@ -1,7 +1,16 @@
 
-import React, { useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
 import {
   ActivityIndicator,
+  Alert,
+  Modal,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -10,88 +19,683 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  Alert,
 } from 'react-native';
-
-import colors from '../theme/colors';
 
 type InternetProvider = 'SMILE' | 'SPECTRANET';
 
-type InternetScreenProps = {
-  onBack: () => void;
-  onContinue: (details: {
+interface Props {
+  token?: string;
+  onBack?: () => void;
+  onComplete?: () => void;
+  onContinue?: (details: {
     provider: InternetProvider;
     customerId: string;
   }) => void;
-};
+}
 
-const BRAND_GREEN = '#00843D';
+interface InternetPlan {
+  variation_code: string;
+  name: string;
+  amount: number;
+  fixedPrice?: boolean;
+  raw?: any;
+}
+
+interface SmileAccount {
+  accountId: string;
+  friendlyName: string;
+}
+
+type TransactionStatus = 'success' | 'pending' | 'failed';
+
+const API_BASE = 'https://zenimonies-banking.onrender.com/api';
+
+const GREEN = '#00843D';
 const DARK_GREEN = '#006B32';
 const LIGHT_GREEN = '#E8F3D9';
-const DARK_TEXT = '#172018';
-const MUTED_TEXT = '#858B83';
+const TEXT = '#172018';
+const MUTED = '#858B83';
 const BORDER = '#E9EDE5';
 const WHITE = '#FFFFFF';
 const BACKGROUND = '#F6F8F3';
 
+const normalizePhone = (value: string) => {
+  let digits = value.replace(/\D/g, '');
+
+  if (digits.startsWith('234')) {
+    digits = `0${digits.slice(3)}`;
+  }
+
+  if (digits.length === 10 && !digits.startsWith('0')) {
+    digits = `0${digits}`;
+  }
+
+  return digits.slice(0, 11);
+};
+
+const formatAmount = (amount: number) =>
+  new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    maximumFractionDigits: 2,
+  }).format(amount);
+
+const parseResponse = async (response: Response) => {
+  const text = await response.text();
+
+  let data: any = {};
+
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error('The server returned an invalid response.');
+  }
+
+  if (!response.ok && response.status !== 202) {
+    throw new Error(
+      data.message ||
+        data.error ||
+        data.details ||
+        `Request failed (${response.status})`,
+    );
+  }
+
+  return {
+    ...data,
+    httpStatus: response.status,
+  };
+};
+
+const extractPlans = (response: any): any[] => {
+  if (Array.isArray(response)) return response;
+
+  const candidates = [
+    response?.plans,
+    response?.data?.plans,
+    response?.data,
+    response?.result?.plans,
+    response?.result,
+    response?.results,
+  ];
+
+  return candidates.find(Array.isArray) || [];
+};
+
+const normalizePlan = (
+  plan: any,
+  index: number,
+): InternetPlan | null => {
+  if (!plan || typeof plan !== 'object') return null;
+
+  const variationCode =
+    plan.variation_code ??
+    plan.variationCode ??
+    plan.code;
+
+  const amount = Number(
+    String(
+      plan.variation_amount ??
+        plan.amount ??
+        plan.price ??
+        0,
+    ).replace(/,/g, ''),
+  );
+
+  const name =
+    plan.name ||
+    plan.description ||
+    plan.plan_name ||
+    `Internet Plan ${index + 1}`;
+
+  if (
+    !variationCode ||
+    !Number.isFinite(amount) ||
+    amount <= 0
+  ) {
+    return null;
+  }
+
+  return {
+    variation_code: String(variationCode),
+    name: String(name),
+    amount,
+    fixedPrice:
+      plan.fixedPrice ??
+      plan.fixed_price ??
+      false,
+    raw: plan,
+  };
+};
+
+const getTransactionStatus = (
+  result: any,
+): TransactionStatus => {
+  if (!result) return 'pending';
+
+  const status = String(
+    result.status ||
+      result.transaction?.status ||
+      result.data?.status ||
+      result.bill?.status ||
+      '',
+  ).toLowerCase();
+
+  if (
+    result.httpStatus === 202 ||
+    status === 'pending' ||
+    status === 'processing' ||
+    status === 'queued' ||
+    status === 'initiated' ||
+    status === 'unknown' ||
+    status === 'reconciliation_required'
+  ) {
+    return 'pending';
+  }
+
+  if (
+    status === 'failed' ||
+    status === 'failure' ||
+    status === 'declined' ||
+    status === 'rejected' ||
+    status === 'cancelled' ||
+    status === 'canceled'
+  ) {
+    return 'failed';
+  }
+
+  if (
+    status === 'completed' ||
+    status === 'successful' ||
+    status === 'success' ||
+    result.success === true
+  ) {
+    return 'success';
+  }
+
+  // An unclear response must not be treated as a confirmed failure.
+  return 'pending';
+};
+
+const getTransactionReference = (result: any): string => {
+  return String(
+    result?.reference ||
+      result?.transaction_reference ||
+      result?.transactionReference ||
+      result?.bill?.reference ||
+      result?.transaction?.reference ||
+      result?.data?.reference ||
+      result?.data?.transaction?.reference ||
+      '',
+  ).trim();
+};
+
 export default function InternetScreen({
+  token,
   onBack,
-  onContinue,
-}: InternetScreenProps) {
+  onComplete,
+}: Props) {
+  const authToken = token || '';
+
   const [provider, setProvider] =
     useState<InternetProvider>('SMILE');
 
+  const [email, setEmail] = useState('');
+  const [accounts, setAccounts] = useState<SmileAccount[]>([]);
+  const [selectedAccount, setSelectedAccount] =
+    useState<SmileAccount | null>(null);
+
   const [customerId, setCustomerId] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [phone, setPhone] = useState('');
+
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+
+  const [plans, setPlans] = useState<InternetPlan[]>([]);
+  const [selectedPlan, setSelectedPlan] =
+    useState<InternetPlan | null>(null);
+  const [loadingPlans, setLoadingPlans] = useState(false);
+
+  const [pinModalVisible, setPinModalVisible] = useState(false);
+  const [transactionPin, setTransactionPin] = useState('');
+
+  const [processingVisible, setProcessingVisible] = useState(false);
+  const [resultVisible, setResultVisible] = useState(false);
+  const [transactionResult, setTransactionResult] =
+    useState<any>(null);
+
+  const [requerying, setRequerying] = useState(false);
+
+  const purchaseLock = useRef(false);
+  const plansRequest = useRef(0);
+
+  const normalizedPhone = useMemo(
+    () => normalizePhone(phone),
+    [phone],
+  );
+
+  const selectedCustomerId =
+    provider === 'SMILE'
+      ? selectedAccount?.accountId || ''
+      : customerId.trim();
+
+  const resetProviderDetails = () => {
+    setEmail('');
+    setAccounts([]);
+    setSelectedAccount(null);
+    setCustomerId('');
+    setEmailVerified(false);
+    setPlans([]);
+    setSelectedPlan(null);
+    setTransactionPin('');
+  };
+
+  const selectProvider = (next: InternetProvider) => {
+    if (next === provider) return;
+
+    setProvider(next);
+    resetProviderDetails();
+  };
+
+  // --------------------------------------------------
+  // AUTHENTICATED API REQUEST
+  // --------------------------------------------------
+
+  const apiRequest = useCallback(
+    async (
+      path: string,
+      method: 'GET' | 'POST',
+      body?: any,
+    ) => {
+      if (!authToken) {
+        throw new Error('Your session has expired. Please log in again.');
+      }
+
+      const response = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: 'application/json',
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+
+      return parseResponse(response);
+    },
+    [authToken],
+  );
+
+  // --------------------------------------------------
+  // SMILE EMAIL VERIFICATION
+  // --------------------------------------------------
+
+  const verifySmileEmail = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      Alert.alert(
+        'Invalid email',
+        'Enter the email address registered with Smile.',
+      );
+      return;
+    }
+
+    try {
+      setVerifyingEmail(true);
+      setAccounts([]);
+      setSelectedAccount(null);
+      setEmailVerified(false);
+      setPlans([]);
+      setSelectedPlan(null);
+
+      const data = await apiRequest(
+        '/internet/smile/verify',
+        'POST',
+        { email: cleanEmail },
+      );
+
+      const returnedAccounts = Array.isArray(data.accounts)
+        ? data.accounts
+        : Array.isArray(data.data?.accounts)
+          ? data.data.accounts
+          : [];
+
+      const validAccounts = returnedAccounts
+        .map((account: any) => ({
+          accountId: String(
+            account.accountId ||
+              account.account_id ||
+              '',
+          ),
+          friendlyName: String(
+            account.friendlyName ||
+              account.friendly_name ||
+              account.accountId ||
+              'Smile Account',
+          ),
+        }))
+        .filter((account: SmileAccount) => account.accountId);
+
+      if (validAccounts.length === 0) {
+        throw new Error(
+          'No Smile accounts were returned for this email address. Check the email and try again.',
+        );
+      }
+
+      setAccounts(validAccounts);
+      setEmailVerified(true);
+
+      Alert.alert(
+        'Email verified',
+        'Your Smile account details have been retrieved. Select the account you want to use.',
+      );
+    } catch (error: any) {
+      Alert.alert(
+        'Verification unsuccessful',
+        error?.message || 'Unable to verify your Smile email.',
+      );
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
+  // --------------------------------------------------
+  // LOAD INTERNET PLANS
+  // --------------------------------------------------
+
+  const loadPlans = useCallback(async () => {
+    if (provider === 'SMILE' && !selectedAccount) {
+      setPlans([]);
+      setSelectedPlan(null);
+      return;
+    }
+
+    if (provider === 'SPECTRANET') {
+      const account = customerId.trim();
+
+      if (account.length < 6) {
+        setPlans([]);
+        setSelectedPlan(null);
+        return;
+      }
+    }
+
+    const currentRequest = ++plansRequest.current;
+
+    try {
+      setLoadingPlans(true);
+      setPlans([]);
+      setSelectedPlan(null);
+
+      const data = await apiRequest(
+        `/internet/plans/${provider.toLowerCase()}`,
+        'GET',
+      );
+
+      const rawPlans = extractPlans(data);
+
+      const normalized = rawPlans
+        .map((plan: any, index: number) =>
+          normalizePlan(plan, index),
+        )
+        .filter(
+          (plan: InternetPlan | null): plan is InternetPlan =>
+            plan !== null,
+        );
+
+      if (currentRequest !== plansRequest.current) return;
+
+      setPlans(normalized);
+
+      if (normalized.length === 0) {
+        Alert.alert(
+          'No plans available',
+          'No subscription plans were returned by the provider. Please try again later.',
+        );
+      }
+    } catch (error: any) {
+      if (currentRequest !== plansRequest.current) return;
+
+      setPlans([]);
+
+      Alert.alert(
+        'Unable to load plans',
+        error?.message || 'Please try again.',
+      );
+    } finally {
+      if (currentRequest === plansRequest.current) {
+        setLoadingPlans(false);
+      }
+    }
+  }, [provider, selectedAccount, customerId, apiRequest]);
+
+  useEffect(() => {
+    if (
+      (provider === 'SMILE' && selectedAccount) ||
+      (provider === 'SPECTRANET' && customerId.trim().length >= 6)
+    ) {
+      loadPlans();
+    } else {
+      setPlans([]);
+      setSelectedPlan(null);
+    }
+  }, [provider, selectedAccount, customerId, loadPlans]);
+
+  // --------------------------------------------------
+  // SELECT SMILE ACCOUNT
+  // --------------------------------------------------
+
+  const chooseSmileAccount = (account: SmileAccount) => {
+    setSelectedAccount(account);
+    setSelectedPlan(null);
+  };
+
+  // --------------------------------------------------
+  // CONTINUE TO PIN
+  // --------------------------------------------------
 
   const handleContinue = () => {
-    const account = customerId.trim();
+    if (!authToken) {
+      Alert.alert('Session expired', 'Please log in again.');
+      return;
+    }
 
-    if (!account) {
+    if (provider === 'SMILE' && !emailVerified) {
+      Alert.alert(
+        'Verify your email',
+        'Please verify your Smile registered email before continuing.',
+      );
+      return;
+    }
+
+    if (!selectedCustomerId) {
       Alert.alert(
         'Account details required',
-        'Please enter your internet account number.',
+        'Please select or enter your internet account details.',
       );
       return;
     }
 
-    if (account.length < 5) {
+    if (provider === 'SPECTRANET' && selectedCustomerId.length < 6) {
       Alert.alert(
         'Invalid account number',
-        'Please check your account number and try again.',
+        'Please enter your Spectranet account number.',
       );
       return;
     }
 
-    onContinue({
-      provider,
-      customerId: account,
-    });
+    if (!/^0\d{10}$/.test(normalizedPhone)) {
+      Alert.alert(
+        'Phone number required',
+        'Enter a valid Nigerian phone number, for example 08031234567.',
+      );
+      return;
+    }
+
+    if (!selectedPlan) {
+      Alert.alert('Select a plan', 'Please select an internet plan.');
+      return;
+    }
+
+    setTransactionPin('');
+    setPinModalVisible(true);
   };
 
-  const selectProvider = (value: InternetProvider) => {
-    setProvider(value);
-    setCustomerId('');
+  // --------------------------------------------------
+  // PURCHASE
+  // --------------------------------------------------
+
+  const handlePurchase = async () => {
+    if (transactionPin.length !== 4) {
+      Alert.alert('Invalid PIN', 'Enter your 4-digit transaction PIN.');
+      return;
+    }
+
+    if (!selectedPlan || !selectedCustomerId || !authToken) {
+      return;
+    }
+
+    if (purchaseLock.current) return;
+
+    purchaseLock.current = true;
+
+    const submittedPin = transactionPin;
+
+    setPinModalVisible(false);
+    setProcessingVisible(true);
+    setTransactionPin('');
+
+    try {
+      const payload: any = {
+        provider: provider.toLowerCase(),
+        customer_id: selectedCustomerId,
+        variation_code: selectedPlan.variation_code,
+        amount: selectedPlan.amount,
+        phone: normalizedPhone,
+        transaction_pin: submittedPin,
+      };
+
+      if (provider === 'SMILE') {
+        payload.email = email.trim().toLowerCase();
+      }
+
+      const data = await apiRequest(
+        '/internet/pay',
+        'POST',
+        payload,
+      );
+
+      setTransactionResult({
+        ...data,
+        httpStatus: data.httpStatus,
+        provider,
+        customerId: selectedCustomerId,
+        phone: normalizedPhone,
+        plan: selectedPlan.name,
+        amount: selectedPlan.amount,
+        reference: getTransactionReference(data),
+      });
+
+      setProcessingVisible(false);
+      setResultVisible(true);
+    } catch (error: any) {
+      // A network error does not prove that the provider failed.
+      setTransactionResult({
+        success: false,
+        status: 'unknown',
+        message:
+          error?.message ||
+          'We could not confirm the transaction status. Check your transaction history before trying again.',
+        provider,
+        customerId: selectedCustomerId,
+        phone: normalizedPhone,
+        plan: selectedPlan.name,
+        amount: selectedPlan.amount,
+      });
+
+      setProcessingVisible(false);
+      setResultVisible(true);
+    } finally {
+      setTransactionPin('');
+      purchaseLock.current = false;
+    }
   };
+
+  // --------------------------------------------------
+  // REQUERY
+  // --------------------------------------------------
+
+  const handleRequery = async () => {
+    const reference = getTransactionReference(transactionResult);
+
+    if (!reference) {
+      Alert.alert(
+        'Reference unavailable',
+        'A transaction reference was not returned. Please check your transaction history before trying again.',
+      );
+      return;
+    }
+
+    try {
+      setRequerying(true);
+
+      const data = await apiRequest(
+        `/internet/requery/${encodeURIComponent(reference)}`,
+        'POST',
+        {},
+      );
+
+      setTransactionResult((previous: any) => ({
+        ...previous,
+        ...data,
+        httpStatus: data.httpStatus,
+        provider,
+        customerId: selectedCustomerId,
+        phone: normalizedPhone,
+        plan: selectedPlan?.name || previous?.plan,
+        amount: selectedPlan?.amount || previous?.amount,
+        reference:
+          getTransactionReference(data) || reference,
+      }));
+    } catch (error: any) {
+      Alert.alert(
+        'Unable to check status',
+        error?.message ||
+          'We could not retrieve the transaction status. Please try again.',
+      );
+    } finally {
+      setRequerying(false);
+    }
+  };
+
+  const currentStatus = getTransactionStatus(transactionResult);
+
+  const closeResult = () => {
+    setResultVisible(false);
+
+    if (currentStatus === 'success') {
+      onComplete?.();
+    }
+  };
+
+  // --------------------------------------------------
+  // UI
+  // --------------------------------------------------
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
 
-      {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
           onPress={onBack}
-          activeOpacity={0.7}
+          disabled={processingVisible || requerying}
         >
           <Text style={styles.backIcon}>‹</Text>
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>
-          Internet
-        </Text>
-
+        <Text style={styles.headerTitle}>Internet</Text>
         <View style={styles.headerSpacer} />
       </View>
 
@@ -100,172 +704,591 @@ export default function InternetScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
-        {/* BADGE */}
         <View style={styles.sectionBadge}>
           <Text style={styles.sectionBadgeText}>
             INTERNET SERVICES
           </Text>
         </View>
 
-        {/* TITLE */}
         <Text style={styles.title}>
           Internet Subscription
         </Text>
 
         <Text style={styles.subtitle}>
-          Select your broadband provider and enter your
-          customer account details.
+          Select your broadband provider, verify your account
+          and choose a subscription plan.
         </Text>
 
-        {/* PROVIDER SELECTION */}
         <Text style={styles.sectionTitle}>
           Select Provider
         </Text>
 
         <View style={styles.providerContainer}>
-          <TouchableOpacity
-            style={[
-              styles.providerCard,
-              provider === 'SMILE' && styles.selectedProvider,
-            ]}
-            onPress={() => selectProvider('SMILE')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.providerIcon}>
-              <Text style={styles.smileIcon}>S</Text>
-            </View>
+          {(['SMILE', 'SPECTRANET'] as InternetProvider[]).map(
+            item => {
+              const active = provider === item;
 
-            <View style={styles.providerDetails}>
-              <Text style={styles.providerName}>
-                Smile
-              </Text>
+              return (
+                <TouchableOpacity
+                  key={item}
+                  style={[
+                    styles.providerCard,
+                    active && styles.selectedProvider,
+                  ]}
+                  onPress={() => selectProvider(item)}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.providerIcon}>
+                    <Text style={styles.providerIconText}>
+                      {item === 'SMILE' ? 'S' : 'S'}
+                    </Text>
+                  </View>
 
-              <Text style={styles.providerDescription}>
-                Smile broadband
-              </Text>
-            </View>
+                  <View style={styles.providerDetails}>
+                    <Text style={styles.providerName}>
+                      {item === 'SMILE' ? 'Smile' : 'Spectranet'}
+                    </Text>
 
-            <View
-              style={[
-                styles.radio,
-                provider === 'SMILE' && styles.radioSelected,
-              ]}
-            >
-              {provider === 'SMILE' && (
-                <View style={styles.radioInner} />
-              )}
-            </View>
-          </TouchableOpacity>
+                    <Text style={styles.providerDescription}>
+                      {item === 'SMILE'
+                        ? 'Smile broadband'
+                        : 'Spectranet broadband'}
+                    </Text>
+                  </View>
 
-          <TouchableOpacity
-            style={[
-              styles.providerCard,
-              provider === 'SPECTRANET' &&
-                styles.selectedProvider,
-            ]}
-            onPress={() => selectProvider('SPECTRANET')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.providerIcon}>
-              <Text style={styles.spectranetIcon}>S</Text>
-            </View>
-
-            <View style={styles.providerDetails}>
-              <Text style={styles.providerName}>
-                Spectranet
-              </Text>
-
-              <Text style={styles.providerDescription}>
-                Spectranet broadband
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.radio,
-                provider === 'SPECTRANET' &&
-                  styles.radioSelected,
-              ]}
-            >
-              {provider === 'SPECTRANET' && (
-                <View style={styles.radioInner} />
-              )}
-            </View>
-          </TouchableOpacity>
+                  <View
+                    style={[
+                      styles.radio,
+                      active && styles.radioSelected,
+                    ]}
+                  >
+                    {active && <View style={styles.radioInner} />}
+                  </View>
+                </TouchableOpacity>
+              );
+            },
+          )}
         </View>
 
-        {/* CUSTOMER DETAILS */}
-        <Text style={styles.sectionTitle}>
-          Customer Details
-        </Text>
+        {provider === 'SMILE' ? (
+          <>
+            <Text style={styles.sectionTitle}>
+              Smile Account Verification
+            </Text>
 
-        <View style={styles.inputCard}>
-          <Text style={styles.inputLabel}>
-            {provider === 'SMILE'
-              ? 'Smile Account Number'
-              : 'Spectranet Account Number'}
-          </Text>
+            <View style={styles.inputCard}>
+              <Text style={styles.inputLabel}>
+                Registered Email Address
+              </Text>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Enter your account number"
-            placeholderTextColor="#A5AAA2"
-            value={customerId}
-            onChangeText={setCustomerId}
-            keyboardType="default"
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!loading}
-            maxLength={40}
-          />
+              <TextInput
+                style={styles.input}
+                placeholder="Enter your Smile email"
+                placeholderTextColor="#A5AAA2"
+                value={email}
+                onChangeText={value => {
+                  setEmail(value);
+                  setEmailVerified(false);
+                  setAccounts([]);
+                  setSelectedAccount(null);
+                  setPlans([]);
+                  setSelectedPlan(null);
+                }}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!verifyingEmail}
+              />
 
-          <Text style={styles.inputHint}>
-            Enter the account details registered with your
-            internet provider.
-          </Text>
-        </View>
+              <TouchableOpacity
+                style={[
+                  styles.verifyButton,
+                  verifyingEmail && styles.disabledButton,
+                ]}
+                onPress={verifySmileEmail}
+                disabled={verifyingEmail}
+              >
+                {verifyingEmail ? (
+                  <ActivityIndicator color={WHITE} />
+                ) : (
+                  <Text style={styles.verifyButtonText}>
+                    Verify Smile Email
+                  </Text>
+                )}
+              </TouchableOpacity>
 
-        {/* CONTINUE BUTTON */}
+              {emailVerified && (
+                <Text style={styles.verifiedText}>
+                  ✓ Email verification successful
+                </Text>
+              )}
+            </View>
+
+            {accounts.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>
+                  Select Smile Account
+                </Text>
+
+                <View style={styles.accountContainer}>
+                  {accounts.map(account => {
+                    const active =
+                      selectedAccount?.accountId === account.accountId;
+
+                    return (
+                      <TouchableOpacity
+                        key={account.accountId}
+                        style={[
+                          styles.accountOption,
+                          active && styles.selectedAccount,
+                        ]}
+                        onPress={() => chooseSmileAccount(account)}
+                      >
+                        <View style={styles.providerDetails}>
+                          <Text style={styles.accountName}>
+                            {account.friendlyName}
+                          </Text>
+                          <Text style={styles.accountNumber}>
+                            {account.accountId}
+                          </Text>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.radio,
+                            active && styles.radioSelected,
+                          ]}
+                        >
+                          {active && (
+                            <View style={styles.radioInner} />
+                          )}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <Text style={styles.sectionTitle}>
+              Spectranet Account Details
+            </Text>
+
+            <View style={styles.inputCard}>
+              <Text style={styles.inputLabel}>
+                Spectranet Account Number
+              </Text>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Enter your Spectranet account number"
+                placeholderTextColor="#A5AAA2"
+                value={customerId}
+                onChangeText={value => {
+                  setCustomerId(value.replace(/\s/g, ''));
+                  setSelectedPlan(null);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={40}
+              />
+
+              <Text style={styles.inputHint}>
+                Enter the phone number or account number registered
+                with Spectranet.
+              </Text>
+            </View>
+          </>
+        )}
+
+        {(selectedAccount || (provider === 'SPECTRANET' && customerId.trim().length >= 6)) && (
+          <>
+            <Text style={styles.sectionTitle}>
+              Contact Phone Number
+            </Text>
+
+            <View style={styles.inputCard}>
+              <TextInput
+                style={styles.input}
+                placeholder="08031234567"
+                placeholderTextColor="#A5AAA2"
+                value={phone}
+                onChangeText={value =>
+                  setPhone(value.replace(/\D/g, '').slice(0, 11))
+                }
+                keyboardType="phone-pad"
+                maxLength={11}
+              />
+              <Text style={styles.inputHint}>
+                Enter the phone number for your transaction notification.
+              </Text>
+            </View>
+
+            <View style={styles.plansHeader}>
+              <Text style={styles.sectionTitle}>
+                Available Subscription Plans
+              </Text>
+
+              {!loadingPlans && (
+                <Text style={styles.planCount}>
+                  {plans.length} plans
+                </Text>
+              )}
+            </View>
+
+            {loadingPlans ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={GREEN} />
+                <Text style={styles.loadingText}>
+                  Loading {provider} plans...
+                </Text>
+              </View>
+            ) : plans.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyTitle}>
+                  No plans loaded
+                </Text>
+                <Text style={styles.emptyMessage}>
+                  Please check your account details and try again.
+                </Text>
+                <TouchableOpacity
+                  style={styles.retryButton}
+                  onPress={loadPlans}
+                >
+                  <Text style={styles.retryButtonText}>
+                    Retry
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.plansContainer}>
+                {plans.map(plan => {
+                  const active =
+                    selectedPlan?.variation_code ===
+                    plan.variation_code;
+
+                  return (
+                    <TouchableOpacity
+                      key={plan.variation_code}
+                      style={[
+                        styles.planCard,
+                        active && styles.activePlanCard,
+                      ]}
+                      onPress={() => setSelectedPlan(plan)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.planName}>
+                        {plan.name}
+                      </Text>
+
+                      <Text style={styles.planPrice}>
+                        {formatAmount(plan.amount)}
+                      </Text>
+
+                      {active && (
+                        <Text style={styles.selectedPlanText}>
+                          ✓ Selected
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </>
+        )}
+
+        {selectedPlan && (
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryTitle}>
+              Purchase Summary
+            </Text>
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Provider</Text>
+              <Text style={styles.summaryValue}>{provider}</Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Account</Text>
+              <Text style={styles.summaryValue}>
+                {selectedCustomerId}
+              </Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Plan</Text>
+              <Text style={styles.summaryValue}>
+                {selectedPlan.name}
+              </Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.totalLabel}>Total</Text>
+              <Text style={styles.totalAmount}>
+                {formatAmount(selectedPlan.amount)}
+              </Text>
+            </View>
+          </View>
+        )}
+
         <TouchableOpacity
           style={[
             styles.continueButton,
-            loading && styles.disabledButton,
+            (!selectedPlan || !phone.trim()) && styles.disabledButton,
           ]}
+          disabled={!selectedPlan || !phone.trim()}
           onPress={handleContinue}
-          disabled={loading}
-          activeOpacity={0.8}
         >
-          {loading ? (
-            <ActivityIndicator color={WHITE} />
-          ) : (
-            <Text style={styles.continueButtonText}>
-              Continue
-            </Text>
-          )}
+          <Text style={styles.continueButtonText}>
+            Continue
+          </Text>
+          <Text style={styles.continueArrow}>→</Text>
         </TouchableOpacity>
 
-        {/* SECURITY NOTICE */}
         <View style={styles.securityNotice}>
           <Text style={styles.securityIcon}>🔒</Text>
-
           <Text style={styles.securityText}>
-            Always verify your internet account details
-            before confirming a subscription payment.
-            Your transaction PIN will be required before
-            payment.
+            Always verify your account and subscription details.
+            Your ZENIMONIES transaction PIN is required before payment.
           </Text>
         </View>
       </ScrollView>
+
+      {/* TRANSACTION PIN */}
+      <Modal
+        visible={pinModalVisible}
+        transparent={false}
+        animationType="slide"
+        onRequestClose={() => {
+          setPinModalVisible(false);
+          setTransactionPin('');
+        }}
+      >
+        <SafeAreaView style={styles.pinScreen}>
+          <View style={styles.pinContainer}>
+            <Text style={styles.pinTitle}>
+              Enter Transaction PIN
+            </Text>
+
+            <Text style={styles.pinSubtitle}>
+              Enter your 4-digit transaction PIN
+            </Text>
+
+            {selectedPlan && (
+              <View style={styles.pinSummary}>
+                <Text style={styles.pinPlanName}>
+                  {selectedPlan.name}
+                </Text>
+                <Text style={styles.pinAccount}>
+                  {provider} • {selectedCustomerId}
+                </Text>
+                <Text style={styles.pinAmount}>
+                  {formatAmount(selectedPlan.amount)}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.pinBoxesRow}>
+              {[0, 1, 2, 3].map(index => (
+                <View key={index} style={styles.pinBox}>
+                  <Text style={styles.pinDigit}>
+                    {transactionPin[index] ? '●' : ''}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.hiddenPinInput}
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={4}
+              value={transactionPin}
+              onChangeText={value =>
+                setTransactionPin(
+                  value.replace(/\D/g, '').slice(0, 4),
+                )
+              }
+              autoFocus
+            />
+
+            {transactionPin.length === 4 && (
+              <TouchableOpacity
+                style={styles.confirmButton}
+                onPress={handlePurchase}
+              >
+                <Text style={styles.confirmButtonText}>
+                  Confirm & Pay
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.cancelButton}
+              onPress={() => {
+                setPinModalVisible(false);
+                setTransactionPin('');
+              }}
+            >
+              <Text style={styles.cancelButtonText}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* PROCESSING */}
+      <Modal
+        visible={processingVisible}
+        transparent={false}
+        animationType="fade"
+        onRequestClose={() => {}}
+      >
+        <View style={styles.processingScreen}>
+          <ActivityIndicator size="large" color={GREEN} />
+          <Text style={styles.processingTitle}>
+            Processing subscription
+          </Text>
+          <Text style={styles.processingSubtitle}>
+            Please wait while we process your internet subscription.
+          </Text>
+        </View>
+      </Modal>
+
+      {/* RESULT */}
+      <Modal
+        visible={resultVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeResult}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.resultModal}>
+            <View style={styles.resultIcon}>
+              <Text
+                style={[
+                  styles.resultIconText,
+                  {
+                    color:
+                      currentStatus === 'success'
+                        ? GREEN
+                        : currentStatus === 'failed'
+                          ? '#B42318'
+                          : DARK_GREEN,
+                  },
+                ]}
+              >
+                {currentStatus === 'success'
+                  ? '✓'
+                  : currentStatus === 'failed'
+                    ? '✕'
+                    : '…'}
+              </Text>
+            </View>
+
+            <Text style={styles.resultTitle}>
+              {currentStatus === 'success'
+                ? 'Purchase Successful'
+                : currentStatus === 'failed'
+                  ? 'Purchase Failed'
+                  : 'Purchase Pending'}
+            </Text>
+
+            <Text style={styles.resultMessage}>
+              {currentStatus === 'success'
+                ? 'Your internet subscription has been completed successfully.'
+                : currentStatus === 'failed'
+                  ? transactionResult?.message ||
+                    transactionResult?.error ||
+                    'Your subscription could not be completed.'
+                  : 'We have not received final confirmation yet. Please check the transaction status before trying again.'}
+            </Text>
+
+            {transactionResult && (
+              <View style={styles.resultDetails}>
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Provider</Text>
+                  <Text style={styles.resultValue}>
+                    {transactionResult.provider}
+                  </Text>
+                </View>
+
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Account</Text>
+                  <Text style={styles.resultValue}>
+                    {transactionResult.customerId}
+                  </Text>
+                </View>
+
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Phone</Text>
+                  <Text style={styles.resultValue}>
+                    {transactionResult.phone}
+                  </Text>
+                </View>
+
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Plan</Text>
+                  <Text style={styles.resultValue}>
+                    {transactionResult.plan}
+                  </Text>
+                </View>
+
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Amount</Text>
+                  <Text style={styles.resultAmount}>
+                    {formatAmount(
+                      Number(transactionResult.amount) || 0,
+                    )}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {currentStatus === 'pending' && (
+              <TouchableOpacity
+                style={styles.requeryButton}
+                onPress={handleRequery}
+                disabled={requerying}
+              >
+                {requerying ? (
+                  <ActivityIndicator color={WHITE} />
+                ) : (
+                  <Text style={styles.requeryButtonText}>
+                    Check Transaction Status
+                  </Text>
+                )}
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.resultButton}
+              onPress={closeResult}
+            >
+              <Text style={styles.resultButtonText}>
+                {currentStatus === 'success' ? 'Done' : 'Close'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
+
+// ======================================================
+// STYLES
+// ======================================================
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: BACKGROUND,
   },
-
   header: {
     height: 62,
     flexDirection: 'row',
@@ -273,35 +1296,29 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
   },
-
   backButton: {
     width: 42,
     height: 42,
     justifyContent: 'center',
   },
-
   backIcon: {
     fontSize: 35,
-    color: DARK_TEXT,
+    color: TEXT,
     marginTop: -4,
   },
-
   headerTitle: {
     fontSize: 20,
     fontWeight: '800',
-    color: DARK_TEXT,
+    color: TEXT,
   },
-
   headerSpacer: {
     width: 42,
   },
-
   content: {
     paddingHorizontal: 22,
     paddingTop: 28,
     paddingBottom: 40,
   },
-
   sectionBadge: {
     alignSelf: 'flex-start',
     backgroundColor: LIGHT_GREEN,
@@ -310,58 +1327,51 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     marginBottom: 22,
   },
-
   sectionBadgeText: {
-    color: BRAND_GREEN,
+    color: GREEN,
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 1,
   },
-
   title: {
     fontSize: 29,
     fontWeight: '900',
-    color: DARK_TEXT,
+    color: TEXT,
     letterSpacing: -0.6,
   },
-
   subtitle: {
     fontSize: 14,
-    color: MUTED_TEXT,
+    color: MUTED,
     lineHeight: 22,
     marginTop: 10,
     marginBottom: 30,
   },
-
   sectionTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: DARK_TEXT,
+    color: TEXT,
     marginBottom: 13,
+    marginTop: 20,
   },
-
   providerContainer: {
     backgroundColor: WHITE,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: BORDER,
     overflow: 'hidden',
-    marginBottom: 28,
+    marginBottom: 10,
   },
-
   providerCard: {
-    minHeight: 94,
+    minHeight: 88,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 15,
     borderBottomWidth: 1,
     borderBottomColor: BORDER,
   },
-
   selectedProvider: {
     backgroundColor: '#F2F8EF',
   },
-
   providerIcon: {
     width: 48,
     height: 48,
@@ -371,35 +1381,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 14,
   },
-
-  smileIcon: {
-    color: BRAND_GREEN,
+  providerIconText: {
+    color: GREEN,
     fontSize: 24,
     fontWeight: '900',
   },
-
-  spectranetIcon: {
-    color: DARK_GREEN,
-    fontSize: 24,
-    fontWeight: '900',
-  },
-
   providerDetails: {
     flex: 1,
   },
-
   providerName: {
-    color: DARK_TEXT,
+    color: TEXT,
     fontSize: 16,
     fontWeight: '800',
   },
-
   providerDescription: {
-    color: MUTED_TEXT,
+    color: MUTED,
     fontSize: 12,
     marginTop: 5,
   },
-
   radio: {
     width: 22,
     height: 22,
@@ -409,18 +1408,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-
   radioSelected: {
-    borderColor: BRAND_GREEN,
+    borderColor: GREEN,
   },
-
   radioInner: {
     width: 11,
     height: 11,
     borderRadius: 6,
-    backgroundColor: BRAND_GREEN,
+    backgroundColor: GREEN,
   },
-
   inputCard: {
     backgroundColor: WHITE,
     borderRadius: 18,
@@ -428,67 +1424,452 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
     padding: 17,
   },
-
   inputLabel: {
     fontSize: 14,
     fontWeight: '800',
-    color: DARK_TEXT,
+    color: TEXT,
     marginBottom: 12,
   },
-
   input: {
-    height: 54,
+    minHeight: 54,
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 12,
     paddingHorizontal: 14,
     fontSize: 15,
-    color: DARK_TEXT,
-    backgroundColor: '#FFFFFF',
+    color: TEXT,
+    backgroundColor: WHITE,
   },
-
   inputHint: {
     fontSize: 12,
-    color: MUTED_TEXT,
+    color: MUTED,
     lineHeight: 19,
     marginTop: 10,
   },
-
+  verifyButton: {
+    height: 48,
+    backgroundColor: GREEN,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 14,
+  },
+  verifyButtonText: {
+    color: WHITE,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  verifiedText: {
+    color: GREEN,
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 12,
+  },
+  accountContainer: {
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  accountOption: {
+    minHeight: 72,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: BORDER,
+  },
+  selectedAccount: {
+    backgroundColor: '#F2F8EF',
+  },
+  accountName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: TEXT,
+  },
+  accountNumber: {
+    fontSize: 12,
+    color: MUTED,
+    marginTop: 5,
+  },
+  plansHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  planCount: {
+    fontSize: 12,
+    color: MUTED,
+    marginTop: 18,
+  },
+  loadingContainer: {
+    paddingVertical: 35,
+    alignItems: 'center',
+  },
+  loadingText: {
+    color: MUTED,
+    fontSize: 13,
+    marginTop: 12,
+  },
+  emptyContainer: {
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 16,
+    padding: 22,
+    alignItems: 'center',
+  },
+  emptyTitle: {
+    color: TEXT,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  emptyMessage: {
+    color: MUTED,
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 19,
+    marginTop: 7,
+  },
+  retryButton: {
+    backgroundColor: GREEN,
+    paddingHorizontal: 24,
+    paddingVertical: 11,
+    borderRadius: 10,
+    marginTop: 14,
+  },
+  retryButtonText: {
+    color: WHITE,
+    fontWeight: '800',
+  },
+  plansContainer: {
+    gap: 10,
+  },
+  planCard: {
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 14,
+    padding: 16,
+  },
+  activePlanCard: {
+    borderColor: GREEN,
+    borderWidth: 1.7,
+    backgroundColor: '#F2F8EF',
+  },
+  planName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: TEXT,
+  },
+  planPrice: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: GREEN,
+    marginTop: 8,
+  },
+  selectedPlanText: {
+    color: GREEN,
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 7,
+  },
+  summaryCard: {
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 16,
+    padding: 16,
+    marginTop: 22,
+  },
+  summaryTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: TEXT,
+    marginBottom: 12,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginVertical: 7,
+  },
+  summaryLabel: {
+    fontSize: 12,
+    color: MUTED,
+  },
+  summaryValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: TEXT,
+    maxWidth: '65%',
+    textAlign: 'right',
+  },
+  totalLabel: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: TEXT,
+  },
+  totalAmount: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: GREEN,
+  },
   continueButton: {
     height: 56,
-    backgroundColor: BRAND_GREEN,
+    backgroundColor: GREEN,
     borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
+    flexDirection: 'row',
     marginTop: 25,
   },
-
   disabledButton: {
-    opacity: 0.6,
+    opacity: 0.55,
   },
-
   continueButtonText: {
     color: WHITE,
     fontSize: 16,
     fontWeight: '900',
   },
-
+  continueArrow: {
+    color: WHITE,
+    fontSize: 20,
+    fontWeight: '800',
+    marginLeft: 10,
+  },
   securityNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginTop: 28,
     paddingHorizontal: 5,
   },
-
   securityIcon: {
     fontSize: 16,
     marginRight: 11,
   },
-
   securityText: {
     flex: 1,
     fontSize: 12,
-    color: MUTED_TEXT,
+    color: MUTED,
     lineHeight: 21,
+  },
+  pinScreen: {
+    flex: 1,
+    backgroundColor: WHITE,
+  },
+  pinContainer: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 96,
+    paddingBottom: 24,
+    backgroundColor: WHITE,
+  },
+  pinTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    color: TEXT,
+    marginTop: 15,
+  },
+  pinSubtitle: {
+    fontSize: 13,
+    color: MUTED,
+    marginTop: 7,
+    textAlign: 'center',
+  },
+  pinSummary: {
+    width: '100%',
+    alignItems: 'center',
+    marginTop: 34,
+    marginBottom: 12,
+  },
+  pinPlanName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: TEXT,
+    textAlign: 'center',
+  },
+  pinAccount: {
+    fontSize: 12,
+    color: MUTED,
+    marginTop: 5,
+  },
+  pinAmount: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: GREEN,
+    marginTop: 10,
+  },
+  pinBoxesRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    marginTop: 36,
+  },
+  pinBox: {
+    width: 40,
+    height: 40,
+    borderWidth: 1.5,
+    borderColor: GREEN,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: BACKGROUND,
+  },
+  pinDigit: {
+    fontSize: 21,
+    fontWeight: '800',
+    color: TEXT,
+  },
+  hiddenPinInput: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    opacity: 0,
+    color: 'transparent',
+    backgroundColor: 'transparent',
+  },
+  confirmButton: {
+    width: '100%',
+    height: 52,
+    borderRadius: 13,
+    backgroundColor: GREEN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 30,
+  },
+  confirmButtonText: {
+    color: WHITE,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  cancelButton: {
+    paddingVertical: 15,
+  },
+  cancelButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: MUTED,
+  },
+  processingScreen: {
+    flex: 1,
+    backgroundColor: BACKGROUND,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 28,
+  },
+  processingTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: TEXT,
+    marginTop: 22,
+  },
+  processingSubtitle: {
+    fontSize: 14,
+    color: MUTED,
+    textAlign: 'center',
+    lineHeight: 21,
+    marginTop: 9,
+    maxWidth: 280,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  resultModal: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 25,
+    padding: 24,
+    alignItems: 'center',
+    backgroundColor: WHITE,
+  },
+  resultIcon: {
+    width: 75,
+    height: 75,
+    borderRadius: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: BACKGROUND,
+  },
+  resultIconText: {
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  resultTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    color: TEXT,
+    marginTop: 17,
+  },
+  resultMessage: {
+    fontSize: 13,
+    color: MUTED,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: 8,
+  },
+  resultDetails: {
+    width: '100%',
+    backgroundColor: BACKGROUND,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 15,
+    padding: 15,
+    marginTop: 20,
+  },
+  resultRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 7,
+  },
+  resultLabel: {
+    fontSize: 12,
+    color: MUTED,
+  },
+  resultValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: TEXT,
+    maxWidth: '65%',
+    textAlign: 'right',
+  },
+  resultAmount: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: GREEN,
+  },
+  requeryButton: {
+    width: '100%',
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: DARK_GREEN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  requeryButtonText: {
+    color: WHITE,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  resultButton: {
+    width: '100%',
+    height: 52,
+    borderRadius: 13,
+    backgroundColor: GREEN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  resultButtonText: {
+    color: WHITE,
+    fontSize: 14,
+    fontWeight: '800',
   },
 });
