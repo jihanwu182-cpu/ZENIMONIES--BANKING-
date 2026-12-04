@@ -1,43 +1,37 @@
+
 const {
   generateRequestId,
 } = require('./vtpassService');
 
-
 // ============================================================
-// ZENIMONIES BANKING
+// ZENIMONIES
 // EDUCATION PAYMENT SERVICE
-// VTpass
+// VTPASS
+//
+// Supported:
+// - WAEC Registration
+// - WAEC Result Checker
+// - JAMB
 // ============================================================
 
-const VTPASS_BASE_URL =
+const VTPASS_BASE_URL = (
   process.env.VTPASS_BASE_URL ||
-  'https://sandbox.vtpass.com';
+  'https://sandbox.vtpass.com'
+).replace(/\/+$/, '');
 
-const VTPASS_API_KEY =
-  process.env.VTPASS_API_KEY;
-
-const VTPASS_PUBLIC_KEY =
-  process.env.VTPASS_PUBLIC_KEY;
-
-const VTPASS_SECRET_KEY =
-  process.env.VTPASS_SECRET_KEY;
-
+const VTPASS_API_KEY = process.env.VTPASS_API_KEY;
+const VTPASS_PUBLIC_KEY = process.env.VTPASS_PUBLIC_KEY;
+const VTPASS_SECRET_KEY = process.env.VTPASS_SECRET_KEY;
 
 // ============================================================
-// VTpass EDUCATION SERVICE IDs
+// SERVICE IDS
 // ============================================================
 
 const EDUCATION_SERVICE_IDS = {
-  WAEC_REGISTRATION:
-    'waec-registration',
-
-  WAEC_RESULT:
-    'waec',
-
-  JAMB:
-    'jamb',
+  WAEC_REGISTRATION: 'waec-registration',
+  WAEC_RESULT: 'waec',
+  JAMB: 'jamb',
 };
-
 
 // ============================================================
 // CONFIGURATION
@@ -46,100 +40,55 @@ const EDUCATION_SERVICE_IDS = {
 const validateConfig = () => {
   const missing = [];
 
-  if (!VTPASS_API_KEY) {
-    missing.push('VTPASS_API_KEY');
-  }
+  if (!VTPASS_API_KEY) missing.push('VTPASS_API_KEY');
+  if (!VTPASS_PUBLIC_KEY) missing.push('VTPASS_PUBLIC_KEY');
+  if (!VTPASS_SECRET_KEY) missing.push('VTPASS_SECRET_KEY');
 
-  if (!VTPASS_PUBLIC_KEY) {
-    missing.push('VTPASS_PUBLIC_KEY');
-  }
-
-  if (!VTPASS_SECRET_KEY) {
-    missing.push('VTPASS_SECRET_KEY');
-  }
-
-  if (missing.length > 0) {
+  if (missing.length) {
     const error = new Error(
       `Missing VTpass environment variables: ${missing.join(', ')}`
     );
 
-    error.code =
-      'VTPASS_CONFIGURATION_ERROR';
-
+    error.code = 'VTPASS_CONFIGURATION_ERROR';
     throw error;
   }
 };
 
-
 // ============================================================
-// NORMALIZE EDUCATION SERVICE
+// NORMALIZE SERVICE
 // ============================================================
 
-const normalizeEducationService = (
-  service
-) => {
-  if (!service) {
-    return null;
-  }
+const normalizeEducationService = (service) => {
+  if (!service) return null;
 
-  const value =
-    String(service)
-      .trim()
-      .toLowerCase();
+  const value = String(service).trim().toLowerCase();
 
   const serviceMap = {
-    'waec-registration':
-      EDUCATION_SERVICE_IDS.WAEC_REGISTRATION,
-
-    'waec_registration':
-      EDUCATION_SERVICE_IDS.WAEC_REGISTRATION,
-
-    'waec':
-      EDUCATION_SERVICE_IDS.WAEC_RESULT,
-
-    'waec-result':
-      EDUCATION_SERVICE_IDS.WAEC_RESULT,
-
-    'waec_result':
-      EDUCATION_SERVICE_IDS.WAEC_RESULT,
-
-    'jamb':
-      EDUCATION_SERVICE_IDS.JAMB,
+    'waec-registration': EDUCATION_SERVICE_IDS.WAEC_REGISTRATION,
+    waec_registration: EDUCATION_SERVICE_IDS.WAEC_REGISTRATION,
+    waec: EDUCATION_SERVICE_IDS.WAEC_RESULT,
+    'waec-result': EDUCATION_SERVICE_IDS.WAEC_RESULT,
+    waec_result: EDUCATION_SERVICE_IDS.WAEC_RESULT,
+    jamb: EDUCATION_SERVICE_IDS.JAMB,
   };
 
   return serviceMap[value] || null;
 };
 
-
-// ============================================================
-// GET EDUCATION SERVICE ID
-// ============================================================
-
-const getEducationServiceId = (
-  service
-) => {
-  const serviceId =
-    normalizeEducationService(
-      service
-    );
+const getEducationServiceId = (service) => {
+  const serviceId = normalizeEducationService(service);
 
   if (!serviceId) {
-    const error = new Error(
-      'Unsupported education service.'
-    );
-
-    error.code =
-      'UNSUPPORTED_EDUCATION_SERVICE';
-
+    const error = new Error('Unsupported education service.');
+    error.code = 'UNSUPPORTED_EDUCATION_SERVICE';
     throw error;
   }
 
   return serviceId;
 };
 
-
 // ============================================================
-// VTpass HTTP REQUEST
+// VTPASS HTTP REQUEST
 // ============================================================
 
 const vtpassRequest = async ({
@@ -150,592 +99,353 @@ const vtpassRequest = async ({
   validateConfig();
 
   const headers = {
-    Accept:
-      'application/json',
-
-    'Content-Type':
-      'application/json',
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
   };
 
-
-  // ----------------------------------------------------------
-  // GET
-  // ----------------------------------------------------------
-
   if (method === 'GET') {
-    headers['api-key'] =
-      VTPASS_API_KEY;
-
-    headers['public-key'] =
-      VTPASS_PUBLIC_KEY;
+    headers['api-key'] = VTPASS_API_KEY;
+    headers['public-key'] = VTPASS_PUBLIC_KEY;
+  } else if (method === 'POST') {
+    headers['api-key'] = VTPASS_API_KEY;
+    headers['secret-key'] = VTPASS_SECRET_KEY;
   }
 
+  const controller = new AbortController();
 
-  // ----------------------------------------------------------
-  // POST
-  // ----------------------------------------------------------
-
-  if (method === 'POST') {
-    headers['api-key'] =
-      VTPASS_API_KEY;
-
-    headers['secret-key'] =
-      VTPASS_SECRET_KEY;
-  }
-
-
-  const controller =
-    new AbortController();
-
-  const timeout =
-    setTimeout(
-      () => {
-        controller.abort();
-      },
-      30000
-    );
-
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 30000);
 
   try {
-    const response =
-      await fetch(
-        `${VTPASS_BASE_URL}${endpoint}`,
-        {
-          method,
+    const response = await fetch(
+      `${VTPASS_BASE_URL}${endpoint}`,
+      {
+        method,
+        headers,
+        body: body !== null ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      }
+    );
 
-          headers,
-
-          body:
-            body !== null
-              ? JSON.stringify(body)
-              : undefined,
-
-          signal:
-            controller.signal,
-        }
-      );
-
-
-    const text =
-      await response.text();
+    const responseText = await response.text();
 
     let data;
 
-
     try {
-      data =
-        text
-          ? JSON.parse(text)
-          : null;
+      data = responseText ? JSON.parse(responseText) : null;
     } catch {
-      data = {
-        raw: text,
-      };
+      data = { raw: responseText };
     }
 
-
     if (!response.ok) {
-      const error =
-        new Error(
-          data?.response_description ||
-            data?.message ||
-            `VTpass request failed with status ${response.status}.`
-        );
+      const error = new Error(
+        data?.response_description ||
+        data?.message ||
+        `VTpass request failed with status ${response.status}.`
+      );
 
-      error.code =
-        'VTPASS_HTTP_ERROR';
-
-      error.status =
-        response.status;
-
-      error.response =
-        data;
+      error.code = 'VTPASS_HTTP_ERROR';
+      error.status = response.status;
+      error.response = data;
 
       throw error;
     }
 
-
     return data;
-
   } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error(
+        'VTpass request timed out. Check the transaction status before retrying.'
+      );
 
-    if (
-      error?.name ===
-      'AbortError'
-    ) {
-      const timeoutError =
-        new Error(
-          'VTpass request timed out.'
-        );
-
-      timeoutError.code =
-        'VTPASS_TIMEOUT';
-
+      timeoutError.code = 'VTPASS_TIMEOUT';
       throw timeoutError;
     }
 
     throw error;
-
   } finally {
     clearTimeout(timeout);
   }
 };
 
-
 // ============================================================
 // GET EDUCATION VARIATIONS
-//
-// Used for services that have selectable products/options.
-//
-// Example:
-//
-// GET /api/education/variations?service=waec-registration
 // ============================================================
 
-const getEducationVariations =
-  async (service) => {
+const getEducationVariations = async (service) => {
+  const serviceId = getEducationServiceId(service);
 
-    const serviceId =
-      getEducationServiceId(
-        service
-      );
+  const result = await vtpassRequest({
+    endpoint:
+      `/api/service-variations?serviceID=${encodeURIComponent(serviceId)}`,
+    method: 'GET',
+  });
 
+  const variations =
+    result?.content?.variations ||
+    result?.content?.varations ||
+    [];
 
-    const result =
-      await vtpassRequest({
-        endpoint:
-          `/api/service-variations?serviceID=${encodeURIComponent(
-            serviceId
-          )}`,
-
-        method:
-          'GET',
-      });
-
-
-    const variations =
-      result?.content?.variations ||
-      result?.content?.varations ||
-      [];
-
-
-    return {
-      serviceID:
-        serviceId,
-
-      variations,
-
-      responseDescription:
-        result?.response_description ||
-        null,
-
-      raw:
-        result,
-    };
+  return {
+    serviceID: serviceId,
+    variations: Array.isArray(variations) ? variations : [],
+    responseDescription: result?.response_description || null,
+    raw: result,
   };
-
+};
 
 // ============================================================
 // VERIFY JAMB PROFILE
-//
-// VTpass requires JAMB profile verification before vending
-// a JAMB PIN.
-//
-// We keep this separate from the actual purchase.
 // ============================================================
 
-const verifyJambProfile =
-  async ({
-    profileId,
-    service = 'jamb',
-  }) => {
+const verifyJambProfile = async ({
+  profileId,
+  variationCode,
+  service = 'jamb',
+}) => {
+  const serviceId = getEducationServiceId(service);
 
-    const serviceId =
-      getEducationServiceId(
-        service
-      );
+  if (serviceId !== EDUCATION_SERVICE_IDS.JAMB) {
+    const error = new Error(
+      'JAMB profile verification is only available for JAMB.'
+    );
 
+    error.code = 'INVALID_JAMB_SERVICE';
+    throw error;
+  }
 
-    if (
-      serviceId !==
-      EDUCATION_SERVICE_IDS.JAMB
-    ) {
-      const error = new Error(
-        'JAMB profile verification is only available for JAMB.'
-      );
+  const cleanProfileId = String(profileId || '').trim();
+  const cleanVariationCode = String(variationCode || '').trim();
 
-      error.code =
-        'INVALID_JAMB_SERVICE';
+  if (!cleanProfileId) {
+    const error = new Error('JAMB Profile ID is required.');
+    error.code = 'JAMB_PROFILE_ID_REQUIRED';
+    throw error;
+  }
 
-      throw error;
-    }
+  if (!cleanVariationCode) {
+    const error = new Error('JAMB variation code is required.');
+    error.code = 'EDUCATION_VARIATION_REQUIRED';
+    throw error;
+  }
 
+  const requestId = generateRequestId();
 
-    const cleanProfileId =
-      String(
-        profileId || ''
-      )
-        .trim();
+  const result = await vtpassRequest({
+    endpoint: '/api/merchant-verify',
+    method: 'POST',
+    body: {
+      request_id: requestId,
+      serviceID: serviceId,
+      billersCode: cleanProfileId,
+      type: cleanVariationCode,
+    },
+  });
 
+  return {
+    requestId,
+    serviceID: serviceId,
+    profileId: cleanProfileId,
+    variationCode: cleanVariationCode,
+    response: result,
+  };
+};
 
-    if (!cleanProfileId) {
-      const error = new Error(
-        'JAMB Profile ID is required.'
-      );
+// ============================================================
+// PURCHASE EDUCATION
+// ============================================================
 
-      error.code =
-        'JAMB_PROFILE_ID_REQUIRED';
+const purchaseEducation = async ({
+  service,
+  billersCode = null,
+  profileId = null,
+  variationCode,
+  amount,
+  phone,
+  additionalFields = {},
+  requestId = null,
+}) => {
+  const serviceId = getEducationServiceId(service);
 
-      throw error;
-    }
+  const cleanVariationCode = String(variationCode || '').trim();
+  const cleanPhone = String(phone || '').replace(/\s+/g, '').trim();
+  const numericAmount = Number(amount);
 
+  if (!cleanVariationCode) {
+    const error = new Error('Education variation code is required.');
+    error.code = 'EDUCATION_VARIATION_REQUIRED';
+    throw error;
+  }
 
-    const requestId =
-      generateRequestId();
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    const error = new Error('A valid education payment amount is required.');
+    error.code = 'INVALID_EDUCATION_AMOUNT';
+    throw error;
+  }
 
+  if (!/^0\d{10}$/.test(cleanPhone)) {
+    const error = new Error('A valid Nigerian phone number is required.');
+    error.code = 'INVALID_PHONE_NUMBER';
+    throw error;
+  }
 
-    const result =
-      await vtpassRequest({
-        endpoint:
-          '/api/merchant-verify',
+  const cleanProfileId = String(
+    profileId || billersCode || ''
+  ).trim();
 
-        method:
-          'POST',
+  if (
+    serviceId === EDUCATION_SERVICE_IDS.JAMB &&
+    !cleanProfileId
+  ) {
+    const error = new Error('JAMB Profile ID is required.');
+    error.code = 'JAMB_PROFILE_ID_REQUIRED';
+    throw error;
+  }
 
-        body: {
-          request_id:
-            requestId,
+  const cleanRequestId = String(
+    requestId || generateRequestId()
+  ).trim();
 
-          serviceID:
-            serviceId,
+  if (!cleanRequestId) {
+    const error = new Error('A valid VTpass request ID is required.');
+    error.code = 'REQUEST_ID_REQUIRED';
+    throw error;
+  }
 
-          billersCode:
-            cleanProfileId,
-
-          type:
-            'jamb',
-        },
-      });
-
-
-    return {
-      requestId,
-
-      serviceID:
-        serviceId,
-
-      profileId:
-        cleanProfileId,
-
-      response:
-        result,
-    };
+  // Protected fields are created here and cannot be overridden.
+  const payload = {
+    request_id: cleanRequestId,
+    serviceID: serviceId,
   };
 
+  if (serviceId === EDUCATION_SERVICE_IDS.JAMB) {
+    payload.billersCode = cleanProfileId;
+  }
 
-// ============================================================
-// PURCHASE EDUCATION PRODUCT
-//
-// This is the common purchase method for:
-// - WAEC Registration
-// - WAEC Result Checker
-// - JAMB PIN
-//
-// The controller will decide what fields are required for
-// each product.
-// ============================================================
+  payload.variation_code = cleanVariationCode;
+  payload.amount = numericAmount;
+  payload.phone = cleanPhone;
 
-const purchaseEducation =
-  async ({
-    service,
-    billersCode,
-    variationCode = null,
-    amount,
-    phone,
-    additionalFields = {},
-  }) => {
+  // WAEC quantity is optional. Accept only a valid positive integer.
+  if (
+    serviceId !== EDUCATION_SERVICE_IDS.JAMB &&
+    additionalFields?.quantity !== undefined
+  ) {
+    const quantity = Number(additionalFields.quantity);
 
-    const serviceId =
-      getEducationServiceId(
-        service
-      );
-
-
-    const cleanBillersCode =
-      String(
-        billersCode || ''
-      )
-        .trim();
-
-
-    if (!cleanBillersCode) {
-      const error = new Error(
-        'Education customer reference is required.'
-      );
-
-      error.code =
-        'EDUCATION_BILLERS_CODE_REQUIRED';
-
+    if (
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 100
+    ) {
+      const error = new Error('Invalid education product quantity.');
+      error.code = 'INVALID_EDUCATION_QUANTITY';
       throw error;
     }
 
+    payload.quantity = quantity;
+  }
 
-    const numericAmount =
-      Number(amount);
+  let result;
 
+  try {
+    result = await vtpassRequest({
+      endpoint: '/api/pay',
+      method: 'POST',
+      body: payload,
+    });
+  } catch (error) {
+    // Preserve the ID so the controller can reconcile a timeout.
+    error.requestId = cleanRequestId;
+    throw error;
+  }
 
-    if (
-      !Number.isFinite(
-        numericAmount
-      ) ||
-      numericAmount <= 0
-    ) {
-      const error = new Error(
-        'A valid education payment amount is required.'
-      );
-
-      error.code =
-        'INVALID_EDUCATION_AMOUNT';
-
-      throw error;
-    }
-
-
-    const cleanPhone =
-      phone
-        ? String(phone)
-            .replace(/\s+/g, '')
-            .trim()
-        : null;
-
-
-    if (
-      cleanPhone &&
-      !/^0\d{10}$/.test(
-        cleanPhone
-      )
-    ) {
-      const error = new Error(
-        'A valid Nigerian phone number is required.'
-      );
-
-      error.code =
-        'INVALID_PHONE_NUMBER';
-
-      throw error;
-    }
-
-
-    const requestId =
-      generateRequestId();
-
-
-    const payload = {
-      request_id:
-        requestId,
-
-      serviceID:
-        serviceId,
-
-      billersCode:
-        cleanBillersCode,
-
-      amount:
-        numericAmount,
-    };
-
-
-    // --------------------------------------------------------
-    // VARIATION CODE
-    // --------------------------------------------------------
-
-    if (variationCode) {
-      payload.variation_code =
-        String(
-          variationCode
-        );
-    }
-
-
-    // --------------------------------------------------------
-    // PHONE
-    // --------------------------------------------------------
-
-    if (cleanPhone) {
-      payload.phone =
-        cleanPhone;
-    }
-
-
-    // --------------------------------------------------------
-    // ADDITIONAL PROVIDER FIELDS
-    //
-    // These are deliberately added only when supplied.
-    // This keeps the service flexible for VTpass products
-    // that require extra fields.
-    // --------------------------------------------------------
-
-    if (
-      additionalFields &&
-      typeof additionalFields ===
-        'object'
-    ) {
-      Object.assign(
-        payload,
-        additionalFields
-      );
-    }
-
-
-    const result =
-      await vtpassRequest({
-        endpoint:
-          '/api/pay',
-
-        method:
-          'POST',
-
-        body:
-          payload,
-      });
-
-
-    return {
-      requestId,
-
-      serviceID:
-        serviceId,
-
-      billersCode:
-        cleanBillersCode,
-
-      variationCode:
-        variationCode
-          ? String(
-              variationCode
-            )
-          : null,
-
-      amount:
-        numericAmount,
-
-      phone:
-        cleanPhone,
-
-      response:
-        result,
-    };
+  return {
+    requestId: cleanRequestId,
+    serviceID: serviceId,
+    billersCode:
+      serviceId === EDUCATION_SERVICE_IDS.JAMB
+        ? cleanProfileId
+        : null,
+    variationCode: cleanVariationCode,
+    amount: numericAmount,
+    phone: cleanPhone,
+    response: result,
   };
-
+};
 
 // ============================================================
 // REQUERY EDUCATION TRANSACTION
-//
-// Used when VTpass returns pending/unclear status.
 // ============================================================
 
-const requeryEducationTransaction =
-  async (requestId) => {
+const requeryEducationTransaction = async (requestId) => {
+  const cleanRequestId = String(requestId || '').trim();
 
-    if (!requestId) {
-      const error = new Error(
-        'VTpass request ID is required.'
-      );
+  if (!cleanRequestId) {
+    const error = new Error('VTpass request ID is required.');
+    error.code = 'REQUEST_ID_REQUIRED';
+    throw error;
+  }
 
-      error.code =
-        'REQUEST_ID_REQUIRED';
-
-      throw error;
-    }
-
-
-    return vtpassRequest({
-      endpoint:
-        '/api/requery',
-
-      method:
-        'POST',
-
-      body: {
-        request_id:
-          String(
-            requestId
-          ),
-      },
-    });
-  };
-
+  return vtpassRequest({
+    endpoint: '/api/requery',
+    method: 'POST',
+    body: {
+      request_id: cleanRequestId,
+    },
+  });
+};
 
 // ============================================================
-// GET PROVIDER STATUS
+// PROVIDER STATUS
+// Unknown statuses remain pending.
+// Never refund an unclear provider response.
 // ============================================================
 
-const getEducationProviderStatus =
-  (providerResponse) => {
+const getEducationProviderStatus = (providerResponse) => {
+  const transaction =
+    providerResponse?.content?.transactions ||
+    providerResponse?.data?.content?.transactions ||
+    providerResponse?.transaction ||
+    {};
 
-    const code =
-      String(
-        providerResponse?.code ||
-          providerResponse?.response_code ||
-          ''
-      ).trim();
+  const code = String(
+    providerResponse?.code ||
+    providerResponse?.response_code ||
+    ''
+  ).trim();
 
+  const status = String(
+    transaction?.status ||
+    providerResponse?.status ||
+    providerResponse?.transaction_status ||
+    ''
+  ).trim().toLowerCase();
 
-    const transactionStatus =
-      String(
-        providerResponse
-          ?.content
-          ?.transactions
-          ?.status ||
-          ''
-      )
-        .trim()
-        .toLowerCase();
+  if (
+    ['delivered', 'completed', 'success', 'successful'].includes(status)
+  ) {
+    return 'completed';
+  }
 
-
-    // --------------------------------------------------------
-    // SUCCESS
-    // --------------------------------------------------------
-
-    if (
-      code === '000' &&
-      [
-        'delivered',
-        'completed',
-        'successful',
-      ].includes(
-        transactionStatus
-      )
-    ) {
-      return 'completed';
-    }
-
-
-    // --------------------------------------------------------
-    // PENDING
-    // --------------------------------------------------------
-
-    if (
-      code === '099' ||
-      [
-        'pending',
-        'initiated',
-        'processing',
-      ].includes(
-        transactionStatus
-      )
-    ) {
-      return 'pending';
-    }
-
-
-    // --------------------------------------------------------
-    // FAILED
-    // --------------------------------------------------------
-
+  if (
+    ['failed', 'failure', 'rejected', 'cancelled', 'canceled'].includes(status)
+  ) {
     return 'failed';
-  };
+  }
 
+  if (
+    code === '000' &&
+    ['delivered', 'completed', 'success', 'successful'].includes(status)
+  ) {
+    return 'completed';
+  }
+
+  // VTpass commonly uses 099 for processing.
+  // Unknown response codes/statuses are not safe to refund.
+  return 'pending';
+};
 
 // ============================================================
 // EXPORTS
@@ -743,18 +453,11 @@ const getEducationProviderStatus =
 
 module.exports = {
   EDUCATION_SERVICE_IDS,
-
   normalizeEducationService,
-
   getEducationServiceId,
-
   getEducationVariations,
-
   verifyJambProfile,
-
   purchaseEducation,
-
   requeryEducationTransaction,
-
   getEducationProviderStatus,
 };
