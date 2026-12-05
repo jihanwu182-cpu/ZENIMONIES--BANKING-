@@ -217,7 +217,21 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
     const seen = new Set<string>();
     return entries.filter((entry) => {
-      const normalized = entry.replace(/\s+/g, ' ').trim().toLowerCase();
+      // Compare the credential value rather than its display label.
+      // For example, "Token: 0100..." and "0100..." are the same token.
+      const normalized = entry
+        .split('\n')
+        .map((line) =>
+          line
+            .trim()
+            .replace(/^(?:token|pin|serial\s*no\.?|serial\s*number)\s*:\s*/i, '')
+        )
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
       if (!normalized || seen.has(normalized)) return false;
       seen.add(normalized);
       return true;
