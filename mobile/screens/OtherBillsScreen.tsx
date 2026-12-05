@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 
-import colors from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
 
 type OtherBillsScreenProps = {
   onBack: () => void;
@@ -18,21 +18,22 @@ type OtherBillsScreenProps = {
   onInsurancePress: () => void;
 };
 
-const BRAND_GREEN = '#00843D';
-const LIGHT_GREEN = '#E8F3D9';
-const DARK_TEXT = '#172018';
-const MUTED_TEXT = '#858B83';
-const BORDER = '#E9EDE5';
-const WHITE = '#FFFFFF';
-
 export default function OtherBillsScreen({
   onBack,
   onEducationPress,
   onInsurancePress,
 }: OtherBillsScreenProps) {
+  const { colors, mode } = useTheme();
+  const isDark = mode === 'dark';
+
+  const styles = createStyles(colors, isDark);
+
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.background}
+      />
 
       <View style={styles.header}>
         <TouchableOpacity
@@ -67,8 +68,6 @@ export default function OtherBillsScreen({
         </Text>
 
         <View style={styles.categoryContainer}>
-          {/* EDUCATION */}
-
           <TouchableOpacity
             style={styles.categoryCard}
             onPress={onEducationPress}
@@ -91,13 +90,8 @@ export default function OtherBillsScreen({
             <Text style={styles.chevron}>›</Text>
           </TouchableOpacity>
 
-          {/* INSURANCE */}
-
           <TouchableOpacity
-            style={[
-              styles.categoryCard,
-              styles.lastCategoryCard,
-            ]}
+            style={[styles.categoryCard, styles.lastCategoryCard]}
             onPress={onInsurancePress}
             activeOpacity={0.75}
           >
@@ -132,161 +126,162 @@ export default function OtherBillsScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+const createStyles = (colors: any, isDark: boolean) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
 
-  header: {
-    height: 62,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    backgroundColor: colors.background,
-  },
+    header: {
+      height: 62,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      backgroundColor: colors.background,
+    },
 
-  backButton: {
-    width: 42,
-    height: 42,
-    justifyContent: 'center',
-  },
+    backButton: {
+      width: 42,
+      height: 42,
+      justifyContent: 'center',
+    },
 
-  backIcon: {
-    fontSize: 35,
-    color: DARK_TEXT,
-    fontWeight: '400',
-    marginTop: -4,
-  },
+    backIcon: {
+      fontSize: 35,
+      color: colors.text,
+      fontWeight: '400',
+      marginTop: -4,
+    },
 
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: DARK_TEXT,
-  },
+    headerTitle: {
+      fontSize: 20,
+      fontWeight: '800',
+      color: colors.text,
+    },
 
-  headerSpacer: {
-    width: 42,
-  },
+    headerSpacer: {
+      width: 42,
+    },
 
-  content: {
-    paddingHorizontal: 22,
-    paddingTop: 30,
-    paddingBottom: 30,
-  },
+    content: {
+      paddingHorizontal: 22,
+      paddingTop: 30,
+      paddingBottom: 30,
+    },
 
-  sectionBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: LIGHT_GREEN,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 24,
-  },
+    sectionBadge: {
+      alignSelf: 'flex-start',
+      backgroundColor: isDark ? '#243A2D' : '#E8F3D9',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 20,
+      marginBottom: 24,
+    },
 
-  sectionBadgeText: {
-    color: BRAND_GREEN,
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1.2,
-  },
+    sectionBadgeText: {
+      color: colors.primary,
+      fontSize: 11,
+      fontWeight: '900',
+      letterSpacing: 1.2,
+    },
 
-  title: {
-    fontSize: 31,
-    fontWeight: '900',
-    color: DARK_TEXT,
-    letterSpacing: -0.7,
-  },
+    title: {
+      fontSize: 31,
+      fontWeight: '900',
+      color: colors.text,
+      letterSpacing: -0.7,
+    },
 
-  subtitle: {
-    fontSize: 15,
-    color: MUTED_TEXT,
-    lineHeight: 23,
-    marginTop: 10,
-    marginBottom: 32,
-  },
+    subtitle: {
+      fontSize: 15,
+      color: colors.textMuted,
+      lineHeight: 23,
+      marginTop: 10,
+      marginBottom: 32,
+    },
 
-  categoryContainer: {
-    backgroundColor: WHITE,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: BORDER,
-    overflow: 'hidden',
-  },
+    categoryContainer: {
+      backgroundColor: colors.surface,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
 
-  categoryCard: {
-    minHeight: 150,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 22,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER,
-    backgroundColor: WHITE,
-  },
+    categoryCard: {
+      minHeight: 150,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 18,
+      paddingVertical: 22,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      backgroundColor: colors.surface,
+    },
 
-  lastCategoryCard: {
-    borderBottomWidth: 0,
-  },
+    lastCategoryCard: {
+      borderBottomWidth: 0,
+    },
 
-  iconBox: {
-    width: 60,
-    height: 60,
-    borderRadius: 18,
-    backgroundColor: LIGHT_GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 18,
-  },
+    iconBox: {
+      width: 60,
+      height: 60,
+      borderRadius: 18,
+      backgroundColor: isDark ? '#243A2D' : '#E8F3D9',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: 18,
+    },
 
-  categoryIcon: {
-    fontSize: 25,
-  },
+    categoryIcon: {
+      fontSize: 25,
+    },
 
-  categoryContent: {
-    flex: 1,
-  },
+    categoryContent: {
+      flex: 1,
+    },
 
-  categoryTitle: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: BRAND_GREEN,
-    marginBottom: 7,
-  },
+    categoryTitle: {
+      fontSize: 18,
+      fontWeight: '900',
+      color: colors.primary,
+      marginBottom: 7,
+    },
 
-  categoryDescription: {
-    fontSize: 14,
-    color: MUTED_TEXT,
-    lineHeight: 22,
-    maxWidth: 225,
-  },
+    categoryDescription: {
+      fontSize: 14,
+      color: colors.textMuted,
+      lineHeight: 22,
+      maxWidth: 225,
+    },
 
-  chevron: {
-    fontSize: 28,
-    fontWeight: '500',
-    color: BRAND_GREEN,
-    marginLeft: 8,
-  },
+    chevron: {
+      fontSize: 28,
+      fontWeight: '500',
+      color: colors.primary,
+      marginLeft: 8,
+    },
 
-  securityNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginTop: 34,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-  },
+    securityNotice: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      marginTop: 34,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+    },
 
-  securityIcon: {
-    fontSize: 16,
-    marginRight: 12,
-    marginTop: 2,
-  },
+    securityIcon: {
+      fontSize: 16,
+      marginRight: 12,
+      marginTop: 2,
+    },
 
-  securityText: {
-    flex: 1,
-    fontSize: 13,
-    color: MUTED_TEXT,
-    lineHeight: 23,
-  },
-});
+    securityText: {
+      flex: 1,
+      fontSize: 13,
+      color: colors.textMuted,
+      lineHeight: 23,
+    },
+  });
