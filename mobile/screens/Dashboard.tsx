@@ -42,11 +42,11 @@ type TabName =
   | 'Home'
   | 'Transactions'
   | 'Cards'
-  | 'Wallet'
   | 'Profile'
   | 'Settings'
   | 'Notifications'
-  | 'KYC';
+  | 'KYC'
+  | 'Help';
 
 type Transaction = {
   id: string;
@@ -81,7 +81,6 @@ type IconName =
 
 // ======================================================
 // QUICK ACTIONS
-// Eight actions — four items per row
 // ======================================================
 
 const quickActions: {
@@ -132,7 +131,7 @@ const quickActions: {
 ];
 
 // ======================================================
-// BOTTOM NAVIGATION
+// BOTTOM NAVIGATION — WALLET REMOVED
 // ======================================================
 
 const navigation: {
@@ -154,11 +153,6 @@ const navigation: {
     title: 'Cards',
     icon: 'credit-card-outline',
     activeIcon: 'credit-card',
-  },
-  {
-    title: 'Wallet',
-    icon: 'wallet-outline',
-    activeIcon: 'wallet',
   },
   {
     title: 'Profile',
@@ -433,22 +427,39 @@ export default function Dashboard({
             </View>
           </View>
 
-          {/* NOTIFICATIONS */}
+          {/* HELP CENTER + NOTIFICATIONS */}
 
-          <TouchableOpacity
-            style={styles.notificationButton}
-            onPress={() => handleNavigate('Notifications')}
-            accessibilityRole="button"
-            accessibilityLabel="Open notifications"
-          >
-            <MaterialCommunityIcons
-              name="bell-outline"
-              size={23}
-              color={colors.text}
-            />
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.headerActionButton}
+              onPress={() => handleNavigate('Help')}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Open Help Center"
+            >
+              <MaterialCommunityIcons
+                name="help-circle-outline"
+                size={23}
+                color={colors.text}
+              />
+            </TouchableOpacity>
 
-            <View style={styles.notificationDot} />
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.notificationButton}
+              onPress={() => handleNavigate('Notifications')}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Open notifications"
+            >
+              <MaterialCommunityIcons
+                name="bell-outline"
+                size={23}
+                color={colors.text}
+              />
+
+              <View style={styles.notificationDot} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         <ScrollView
@@ -601,7 +612,7 @@ export default function Dashboard({
                 </Text>
               </View>
             ) : (
-              transactions.slice(0, 5).map((transaction) => (
+              transactions.slice(0, 5).map(transaction => (
                 <View
                   key={transaction.id}
                   style={styles.transactionItem}
@@ -670,10 +681,10 @@ export default function Dashboard({
           </View>
         </ScrollView>
 
-        {/* BOTTOM NAVIGATION */}
+        {/* BOTTOM NAVIGATION — NO WALLET TAB */}
 
         <View style={styles.bottomNavigation}>
-          {navigation.map((item) => {
+          {navigation.map(item => {
             const active = item.title === 'Home';
 
             return (
@@ -773,6 +784,23 @@ const createStyles = (
       fontWeight: '800',
       color: colors.text,
       marginTop: 2,
+    },
+
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+
+    headerActionButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 22,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.border,
     },
 
     notificationButton: {
@@ -970,8 +998,6 @@ const createStyles = (
       fontSize: 12,
       fontWeight: '700',
     },
-
-    // FOUR-COLUMN QUICK ACTION GRID
 
     quickActionsGrid: {
       flexDirection: 'row',
