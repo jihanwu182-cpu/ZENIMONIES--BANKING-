@@ -2979,8 +2979,11 @@ if (screen === 'insurance' && session) {
         token={session.token}
         onBack={() => setScreen('other-bills')}
         onComplete={() => {
-          void loadDashboardData();
-        }}
+      void loadDashboardData(
+       session.token,
+       false
+     );
+    }}
       />
     </SafeAreaView>
   );
