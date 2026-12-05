@@ -1,4 +1,5 @@
 
+
 import React, {
   useCallback,
   useEffect,
@@ -57,6 +58,29 @@ type PaymentResult = {
 const API_BASE =
   'https://zenimonies-banking.onrender.com/api';
 
+// ZENIMONIES dark theme
+const GREEN = '#00843D';
+const DARK_GREEN = '#006B32';
+const BACKGROUND = '#101411';
+const SURFACE = '#1B211D';
+const SURFACE_ALT = '#222A24';
+const WHITE = '#FFFFFF';
+const TEXT = '#FFFFFF';
+const MUTED = '#A0AAA2';
+const BORDER = '#303A32';
+
+const formatNaira = (value: number) =>
+  `₦${Number(value || 0).toLocaleString('en-NG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const getErrorMessage = (
+  data: any,
+  fallback: string
+) =>
+  data?.message || data?.error || fallback;
+
 const SERVICES: {
   id: EducationService;
   title: string;
@@ -79,48 +103,11 @@ const SERVICES: {
   },
 ];
 
-const GREEN = '#00843D';
-const DARK_GREEN = '#006B32';
-const LIGHT_GREEN = '#E8F3D9';
-const BLACK = '#172018';
-const MUTED = '#858B83';
-const BACKGROUND = '#F6F8F3';
-const WHITE = '#FFFFFF';
-const BORDER = '#E9EDE5';
-const RED = '#D93025';
-
-const formatNaira = (value: number) =>
-  `₦${Number(value || 0).toLocaleString('en-NG', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-const getErrorMessage = (
-  data: any,
-  fallback: string
-) =>
-  data?.message || data?.error || fallback;
-
 const EducationScreen: React.FC<EducationScreenProps> = ({
   token,
   onBack,
   onComplete,
-  colors,
-  isDark = false,
 }) => {
-  const theme = useMemo(() => ({
-    background:
-      colors?.background || (isDark ? '#101510' : BACKGROUND),
-    surface:
-      colors?.card || (isDark ? '#1B241C' : WHITE),
-    text:
-      colors?.text || (isDark ? WHITE : BLACK),
-    muted:
-      colors?.muted || MUTED,
-    border:
-      colors?.border || (isDark ? '#303A31' : BORDER),
-  }), [colors, isDark]);
-
   const [selectedService, setSelectedService] =
     useState<EducationService>('waec-registration');
 
@@ -135,14 +122,14 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   const [quantity, setQuantity] = useState('1');
   const [profileId, setProfileId] = useState('');
 
-  // Automatic JAMB verification
+  // JAMB verification
   const [verifiedName, setVerifiedName] = useState('');
   const [verifyingJamb, setVerifyingJamb] = useState(false);
   const [jambVerified, setJambVerified] = useState(false);
   const [verificationMessage, setVerificationMessage] =
     useState('');
 
-  // Payment PIN
+  // Transaction PIN
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [transactionPin, setTransactionPin] = useState('');
   const [pinError, setPinError] = useState('');
@@ -193,9 +180,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     [token]
   );
 
-  // ==========================================================
   // LOAD EDUCATION PLANS
-  // ==========================================================
 
   const loadPlans = useCallback(
     async (service: EducationService) => {
@@ -266,9 +251,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     loadPlans(selectedService);
   }, [selectedService, loadPlans]);
 
-  // ==========================================================
   // AUTOMATIC JAMB PROFILE VERIFICATION
-  // ==========================================================
 
   useEffect(() => {
     if (
@@ -290,8 +273,6 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setVerificationMessage('');
     setVerifyingJamb(true);
 
-    // Small delay prevents unnecessary requests
-    // while the customer is entering the Profile ID.
     const timer = setTimeout(async () => {
       try {
         const response = await fetch(
@@ -359,9 +340,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     authHeaders,
   ]);
 
-  // ==========================================================
   // SERVICE SELECTION
-  // ==========================================================
 
   const changeService = (service: EducationService) => {
     setSelectedService(service);
@@ -381,9 +360,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setVerificationMessage('');
   };
 
-  // ==========================================================
   // PURCHASE VALIDATION
-  // ==========================================================
 
   const validatePurchase = () => {
     if (!selectedPlan) {
@@ -447,9 +424,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     setPinModalVisible(true);
   };
 
-  // ==========================================================
   // PURCHASE EDUCATION
-  // ==========================================================
 
   const handlePurchase = async () => {
     if (
@@ -585,9 +560,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     }
   };
 
-  // ==========================================================
   // REQUERY PENDING TRANSACTION
-  // ==========================================================
 
   const handleRequery = async () => {
     if (
@@ -690,9 +663,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     }
   };
 
-  // ==========================================================
   // RESULT ACTIONS
-  // ==========================================================
 
   const closeResult = () => {
     setResultModalVisible(false);
@@ -714,48 +685,27 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     loadPlans(selectedService);
   };
 
-  // ==========================================================
   // MAIN SCREEN
-  // ==========================================================
 
   return (
-    <SafeAreaView
-      style={[
-        styles.container,
-        { backgroundColor: theme.background },
-      ]}
-    >
+    <SafeAreaView style={styles.container}>
       <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.background}
+        barStyle="light-content"
+        backgroundColor={BACKGROUND}
       />
 
       <View style={styles.header}>
         <TouchableOpacity
           onPress={onBack}
-          style={[
-            styles.backButton,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-            },
-          ]}
+          style={styles.backButton}
         >
-          <Text style={[styles.backText, { color: theme.text }]}>
-            ‹
-          </Text>
+          <Text style={styles.backText}>‹</Text>
         </TouchableOpacity>
 
         <View style={styles.headerText}>
-          <Text style={[styles.headerTitle, { color: theme.text }]}>
-            Education
-          </Text>
-          <Text
-            style={[
-              styles.headerSubtitle,
-              { color: theme.muted },
-            ]}
-          >
+          <Text style={styles.brandName}>ZENIMONIES</Text>
+          <Text style={styles.headerTitle}>Education</Text>
+          <Text style={styles.headerSubtitle}>
             Pay for education services
           </Text>
         </View>
@@ -767,22 +717,16 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.introCard}>
-          <View style={styles.introIcon}>
-            <Text style={styles.introIconText}>EDU</Text>
-          </View>
-
-          <View style={styles.introContent}>
-            <Text style={styles.introTitle}>
-              Education payments
-            </Text>
-            <Text style={styles.introDescription}>
-              Purchase examination PINs securely with your
-              ZENIMONIES wallet.
-            </Text>
-          </View>
+          <Text style={styles.introTitle}>
+            Education payments
+          </Text>
+          <Text style={styles.introDescription}>
+            Purchase examination PINs securely with your
+            ZENIMONIES wallet.
+          </Text>
         </View>
 
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>
+        <Text style={styles.sectionTitle}>
           Select a service
         </Text>
 
@@ -796,43 +740,14 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               onPress={() => changeService(service.id)}
               style={[
                 styles.serviceCard,
-                {
-                  backgroundColor: theme.surface,
-                  borderColor: active ? GREEN : theme.border,
-                  borderWidth: active ? 1.5 : 1,
-                },
+                active && styles.activeCard,
               ]}
             >
-              <View
-                style={[
-                  styles.serviceIcon,
-                  {
-                    backgroundColor: active
-                      ? LIGHT_GREEN
-                      : theme.background,
-                  },
-                ]}
-              >
-                <Text style={styles.serviceIconText}>
-                  {service.id === 'jamb' ? 'J' : 'W'}
-                </Text>
-              </View>
-
               <View style={styles.serviceDetails}>
-                <Text
-                  style={[
-                    styles.serviceTitle,
-                    { color: theme.text },
-                  ]}
-                >
+                <Text style={styles.serviceTitle}>
                   {service.title}
                 </Text>
-                <Text
-                  style={[
-                    styles.serviceDescription,
-                    { color: theme.muted },
-                  ]}
-                >
+                <Text style={styles.serviceDescription}>
                   {service.description}
                 </Text>
               </View>
@@ -840,9 +755,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               <View
                 style={[
                   styles.radioOuter,
-                  {
-                    borderColor: active ? GREEN : theme.muted,
-                  },
+                  active && styles.radioOuterActive,
                 ]}
               >
                 {active && <View style={styles.radioInner} />}
@@ -852,7 +765,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         })}
 
         <View style={styles.planHeading}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+          <Text style={styles.sectionTitle}>
             Select a plan
           </Text>
 
@@ -867,25 +780,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         {loadingPlans ? (
           <View style={styles.loadingPlans}>
             <ActivityIndicator color={GREEN} size="small" />
-            <Text
-              style={[
-                styles.loadingText,
-                { color: theme.muted },
-              ]}
-            >
+            <Text style={styles.loadingText}>
               Loading available plans...
             </Text>
           </View>
         ) : plansError ? (
-          <View
-            style={[
-              styles.errorCard,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
-              },
-            ]}
-          >
+          <View style={styles.errorCard}>
             <Text style={styles.errorText}>
               {plansError}
             </Text>
@@ -909,20 +809,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 onPress={() => selectPlan(plan)}
                 style={[
                   styles.planCard,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: active ? GREEN : theme.border,
-                    borderWidth: active ? 1.5 : 1,
-                  },
+                  active && styles.activeCard,
                 ]}
               >
                 <View style={styles.planDetails}>
-                  <Text
-                    style={[
-                      styles.planName,
-                      { color: theme.text },
-                    ]}
-                  >
+                  <Text style={styles.planName}>
                     {plan.name}
                   </Text>
 
@@ -934,9 +825,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 <View
                   style={[
                     styles.radioOuter,
-                    {
-                      borderColor: active ? GREEN : theme.muted,
-                    },
+                    active && styles.radioOuterActive,
                   ]}
                 >
                   {active && <View style={styles.radioInner} />}
@@ -950,7 +839,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           <>
             {isJamb && (
               <View style={styles.formSection}>
-                <Text style={[styles.label, { color: theme.text }]}>
+                <Text style={styles.label}>
                   JAMB Profile ID
                 </Text>
 
@@ -963,17 +852,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   }}
                   keyboardType="number-pad"
                   placeholder="Enter your JAMB Profile ID"
-                  placeholderTextColor={theme.muted}
+                  placeholderTextColor={MUTED}
                   maxLength={10}
                   style={[
                     styles.input,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: jambVerified
-                        ? GREEN
-                        : theme.border,
-                      color: theme.text,
-                    },
+                    jambVerified && styles.verifiedInput,
                   ]}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -994,11 +877,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                       ✓ Profile verified
                     </Text>
 
-                    {verifiedName ? (
+                    {!!verifiedName && (
                       <Text style={styles.verifiedName}>
                         {verifiedName}
                       </Text>
-                    ) : null}
+                    )}
                   </View>
                 )}
 
@@ -1014,7 +897,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
             {isQuantityService && (
               <View style={styles.formSection}>
-                <Text style={[styles.label, { color: theme.text }]}>
+                <Text style={styles.label}>
                   Quantity
                 </Text>
 
@@ -1025,30 +908,18 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   }
                   keyboardType="number-pad"
                   placeholder="Enter quantity"
-                  placeholderTextColor={theme.muted}
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: theme.border,
-                      color: theme.text,
-                    },
-                  ]}
+                  placeholderTextColor={MUTED}
+                  style={styles.input}
                 />
 
-                <Text
-                  style={[
-                    styles.helperText,
-                    { color: theme.muted },
-                  ]}
-                >
+                <Text style={styles.helperText}>
                   You can purchase between 1 and 100 items.
                 </Text>
               </View>
             )}
 
             <View style={styles.formSection}>
-              <Text style={[styles.label, { color: theme.text }]}>
+              <Text style={styles.label}>
                 Phone number
               </Text>
 
@@ -1059,24 +930,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 }
                 keyboardType="phone-pad"
                 placeholder="08012345678"
-                placeholderTextColor={theme.muted}
+                placeholderTextColor={MUTED}
                 maxLength={11}
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    color: theme.text,
-                  },
-                ]}
+                style={styles.input}
               />
 
-              <Text
-                style={[
-                  styles.helperText,
-                  { color: theme.muted },
-                ]}
-              >
+              <Text style={styles.helperText}>
                 Enter your Nigerian phone number.
               </Text>
             </View>
@@ -1157,9 +1016,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         <View style={styles.bottomSpace} />
       </ScrollView>
 
-      {/* =====================================================
-          TRANSACTION PIN MODAL
-      ===================================================== */}
+      {/* TRANSACTION PIN */}
 
       <Modal
         visible={pinModalVisible}
@@ -1180,7 +1037,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               Transaction PIN
             </Text>
 
-            <View style={{ width: 42 }} />
+            <View style={styles.headerSpacer} />
           </View>
 
           <KeyboardAvoidingView
@@ -1189,9 +1046,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               Platform.OS === 'ios' ? 'padding' : undefined
             }
           >
-            <View style={styles.pinIcon}>
-              <Text style={styles.pinIconText}>•••</Text>
-            </View>
+            <Text style={styles.pinBrand}>ZENIMONIES</Text>
 
             <Text style={styles.pinTitle}>
               Enter your transaction PIN
@@ -1214,15 +1069,15 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               maxLength={4}
               autoFocus
               placeholder="••••"
-              placeholderTextColor="#AAB2A8"
+              placeholderTextColor={MUTED}
               style={styles.pinInput}
             />
 
-            {pinError ? (
+            {!!pinError && (
               <Text style={styles.pinError}>
                 {pinError}
               </Text>
-            ) : null}
+            )}
 
             <View style={styles.pinAmountCard}>
               <Text style={styles.pinAmountLabel}>
@@ -1256,9 +1111,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         </SafeAreaView>
       </Modal>
 
-      {/* =====================================================
-          FULL-SCREEN PROCESSING
-      ===================================================== */}
+      {/* FULL-SCREEN PROCESSING */}
 
       <Modal
         visible={processingVisible}
@@ -1268,6 +1121,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         <SafeAreaView style={styles.processingScreen}>
           <View style={styles.processingContent}>
             <ActivityIndicator size="large" color={GREEN} />
+
+            <Text style={styles.processingBrand}>
+              ZENIMONIES
+            </Text>
 
             <Text style={styles.processingTitle}>
               Processing payment
@@ -1281,9 +1138,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         </SafeAreaView>
       </Modal>
 
-      {/* =====================================================
-          PAYMENT RESULT
-      ===================================================== */}
+      {/* PAYMENT RESULT */}
 
       <Modal
         visible={resultModalVisible}
@@ -1293,45 +1148,25 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
       >
         <SafeAreaView style={styles.fullScreenModal}>
           <View style={styles.modalHeader}>
-            <View style={{ width: 42 }} />
+            <View style={styles.headerSpacer} />
 
             <Text style={styles.modalHeaderTitle}>
               Payment result
             </Text>
 
-            <View style={{ width: 42 }} />
+            <View style={styles.headerSpacer} />
           </View>
 
           <ScrollView
             contentContainerStyle={styles.resultContent}
             showsVerticalScrollIndicator={false}
           >
-            <View
-              style={[
-                styles.resultIcon,
-                {
-                  backgroundColor:
-                    result?.status === 'completed'
-                      ? LIGHT_GREEN
-                      : result?.status === 'failed'
-                      ? '#FCE8E6'
-                      : '#FFF4D6',
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.resultIconText,
-                  {
-                    color:
-                      result?.status === 'completed'
-                        ? GREEN
-                        : result?.status === 'failed'
-                        ? RED
-                        : '#A66A00',
-                  },
-                ]}
-              >
+            <Text style={styles.resultBrand}>
+              ZENIMONIES
+            </Text>
+
+            <View style={styles.resultIndicator}>
+              <Text style={styles.resultIconText}>
                 {result?.status === 'completed'
                   ? '✓'
                   : result?.status === 'failed'
@@ -1482,296 +1317,364 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   );
 };
 
-// ============================================================
-// STYLES
-// ============================================================
+// DARK MODE STYLES
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: BACKGROUND,
   },
+
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 14,
+    backgroundColor: BACKGROUND,
   },
+
   backButton: {
     width: 42,
     height: 42,
-    borderRadius: 14,
+    borderRadius: 13,
     borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: SURFACE,
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   backText: {
     fontSize: 32,
     lineHeight: 35,
     marginTop: -4,
+    color: WHITE,
   },
+
   headerText: {
     marginLeft: 13,
   },
+
+  brandName: {
+    color: GREEN,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 3,
+  },
+
   headerTitle: {
     fontSize: 20,
     fontWeight: '800',
+    color: WHITE,
   },
+
   headerSubtitle: {
     fontSize: 12,
     marginTop: 3,
+    color: MUTED,
   },
+
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 8,
   },
+
   introCard: {
-    backgroundColor: LIGHT_GREEN,
-    borderRadius: 18,
-    padding: 17,
-    flexDirection: 'row',
-    alignItems: 'center',
+    backgroundColor: SURFACE,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BORDER,
+    padding: 18,
     marginBottom: 25,
   },
-  introIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 15,
-    backgroundColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  introIconText: {
-    color: WHITE,
-    fontWeight: '900',
-    fontSize: 13,
-  },
-  introContent: {
-    flex: 1,
-    marginLeft: 13,
-  },
+
   introTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: DARK_GREEN,
+    fontSize: 16,
+    fontWeight: '900',
+    color: WHITE,
   },
+
   introDescription: {
     fontSize: 12,
-    color: '#48634B',
-    lineHeight: 18,
-    marginTop: 4,
+    color: MUTED,
+    lineHeight: 19,
+    marginTop: 7,
   },
+
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
+    color: WHITE,
     marginBottom: 12,
   },
+
   serviceCard: {
-    borderRadius: 15,
-    padding: 13,
+    backgroundColor: SURFACE,
+    borderColor: BORDER,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 10,
   },
-  serviceIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
+
+  activeCard: {
+    borderColor: GREEN,
+    borderWidth: 1.5,
   },
-  serviceIconText: {
-    fontSize: 18,
-    color: DARK_GREEN,
-    fontWeight: '900',
-  },
+
   serviceDetails: {
     flex: 1,
-    marginLeft: 12,
   },
+
   serviceTitle: {
     fontSize: 14,
     fontWeight: '800',
+    color: WHITE,
   },
+
   serviceDescription: {
     fontSize: 11,
     color: MUTED,
-    marginTop: 4,
+    marginTop: 5,
   },
+
   radioOuter: {
     width: 20,
     height: 20,
     borderRadius: 10,
     borderWidth: 1.7,
+    borderColor: MUTED,
     alignItems: 'center',
     justifyContent: 'center',
   },
+
+  radioOuterActive: {
+    borderColor: GREEN,
+  },
+
   radioInner: {
     width: 10,
     height: 10,
     borderRadius: 5,
     backgroundColor: GREEN,
   },
+
   planHeading: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 17,
   },
+
   refreshText: {
     color: GREEN,
     fontSize: 12,
     fontWeight: '800',
     marginBottom: 12,
   },
+
   loadingPlans: {
     padding: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   loadingText: {
     fontSize: 12,
     marginTop: 10,
+    color: MUTED,
   },
+
   errorCard: {
+    backgroundColor: SURFACE,
     borderWidth: 1,
+    borderColor: BORDER,
     borderRadius: 14,
     padding: 16,
     marginBottom: 12,
   },
+
   errorText: {
-    color: RED,
+    color: MUTED,
     fontSize: 12,
     lineHeight: 18,
   },
+
   retryButton: {
     alignSelf: 'flex-start',
     marginTop: 12,
   },
+
   retryText: {
     color: GREEN,
     fontWeight: '800',
   },
+
   planCard: {
+    backgroundColor: SURFACE,
+    borderColor: BORDER,
+    borderWidth: 1,
     borderRadius: 14,
     padding: 15,
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 10,
   },
+
   planDetails: {
     flex: 1,
   },
+
   planName: {
     fontSize: 13,
     fontWeight: '700',
+    color: WHITE,
   },
+
   planAmount: {
     fontSize: 13,
     fontWeight: '800',
     color: GREEN,
     marginTop: 6,
   },
+
   formSection: {
     marginTop: 17,
   },
+
   label: {
     fontSize: 13,
     fontWeight: '800',
+    color: WHITE,
     marginBottom: 9,
   },
+
   input: {
     height: 52,
     borderRadius: 13,
     borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: SURFACE,
     paddingHorizontal: 15,
     fontSize: 14,
+    color: WHITE,
   },
+
+  verifiedInput: {
+    borderColor: GREEN,
+  },
+
   helperText: {
     fontSize: 11,
+    color: MUTED,
     marginTop: 7,
   },
+
   verificationStatus: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 14,
     padding: 14,
-    backgroundColor: LIGHT_GREEN,
+    backgroundColor: SURFACE_ALT,
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
   },
+
   verificationPending: {
-    color: DARK_GREEN,
+    color: WHITE,
     fontSize: 13,
     fontWeight: '700',
     marginLeft: 10,
   },
+
   verificationError: {
-    color: RED,
+    color: MUTED,
     fontSize: 12,
     marginTop: 12,
     lineHeight: 18,
   },
+
   verifiedCard: {
     marginTop: 12,
     padding: 13,
     borderRadius: 12,
-    backgroundColor: LIGHT_GREEN,
+    backgroundColor: SURFACE_ALT,
+    borderWidth: 1,
+    borderColor: GREEN,
   },
+
   verifiedTitle: {
-    color: DARK_GREEN,
+    color: GREEN,
     fontWeight: '800',
     fontSize: 12,
   },
+
   verifiedName: {
-    color: DARK_GREEN,
+    color: WHITE,
     fontWeight: '700',
     fontSize: 14,
     marginTop: 5,
   },
+
   summaryCard: {
-    backgroundColor: LIGHT_GREEN,
+    backgroundColor: SURFACE,
+    borderWidth: 1,
+    borderColor: BORDER,
     padding: 16,
     borderRadius: 15,
     marginTop: 22,
   },
+
   summaryHeading: {
     fontSize: 14,
     fontWeight: '900',
-    color: DARK_GREEN,
+    color: WHITE,
     marginBottom: 14,
   },
+
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: 11,
   },
+
   summaryLabel: {
     fontSize: 12,
-    color: '#58705A',
+    color: MUTED,
     flex: 1,
   },
+
   summaryValue: {
     fontSize: 12,
-    color: DARK_GREEN,
+    color: WHITE,
     fontWeight: '700',
     flex: 1,
     textAlign: 'right',
   },
+
   summaryDivider: {
     height: 1,
-    backgroundColor: '#C9DDBB',
+    backgroundColor: BORDER,
     marginVertical: 5,
   },
+
   totalLabel: {
-    color: DARK_GREEN,
+    color: WHITE,
     fontSize: 13,
     fontWeight: '800',
   },
+
   totalAmount: {
-    color: DARK_GREEN,
+    color: GREEN,
     fontSize: 17,
     fontWeight: '900',
   },
+
   continueButton: {
     height: 54,
     borderRadius: 14,
@@ -1780,21 +1683,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 20,
   },
+
   continueButtonText: {
     color: WHITE,
     fontSize: 14,
     fontWeight: '900',
   },
+
   disabledButton: {
     opacity: 0.45,
   },
+
   bottomSpace: {
     height: 35,
   },
+
   fullScreenModal: {
     flex: 1,
-    backgroundColor: WHITE,
+    backgroundColor: BACKGROUND,
   },
+
   modalHeader: {
     minHeight: 58,
     paddingHorizontal: 20,
@@ -1803,90 +1711,105 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: BORDER,
+    backgroundColor: BACKGROUND,
   },
+
   modalBackButton: {
     width: 42,
     height: 42,
     justifyContent: 'center',
   },
+
   modalBackText: {
     fontSize: 32,
-    color: BLACK,
+    color: WHITE,
     lineHeight: 35,
   },
+
   modalHeaderTitle: {
-    color: BLACK,
+    color: WHITE,
     fontSize: 16,
     fontWeight: '900',
   },
+
+  headerSpacer: {
+    width: 42,
+  },
+
   pinContent: {
     flex: 1,
+    backgroundColor: BACKGROUND,
     paddingHorizontal: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pinIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 22,
-    backgroundColor: LIGHT_GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 22,
-  },
-  pinIconText: {
+
+  pinBrand: {
     color: GREEN,
-    fontSize: 19,
+    fontSize: 12,
     fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 25,
   },
+
   pinTitle: {
     fontSize: 20,
     fontWeight: '900',
-    color: BLACK,
+    color: WHITE,
     textAlign: 'center',
   },
+
   pinSubtitle: {
     color: MUTED,
     fontSize: 13,
     textAlign: 'center',
     marginTop: 8,
   },
+
   pinInput: {
     width: '75%',
     height: 62,
     borderWidth: 1,
     borderColor: BORDER,
+    backgroundColor: SURFACE,
     borderRadius: 15,
     marginTop: 28,
     textAlign: 'center',
     fontSize: 25,
     letterSpacing: 12,
-    color: BLACK,
+    color: WHITE,
   },
+
   pinError: {
-    color: RED,
+    color: MUTED,
     fontSize: 12,
     marginTop: 10,
   },
+
   pinAmountCard: {
     width: '100%',
-    backgroundColor: LIGHT_GREEN,
+    backgroundColor: SURFACE,
+    borderWidth: 1,
+    borderColor: BORDER,
     borderRadius: 15,
     padding: 17,
     marginTop: 28,
     alignItems: 'center',
   },
+
   pinAmountLabel: {
-    color: DARK_GREEN,
+    color: MUTED,
     fontSize: 12,
     fontWeight: '700',
   },
+
   pinAmount: {
-    color: DARK_GREEN,
+    color: GREEN,
     fontSize: 23,
     fontWeight: '900',
     marginTop: 6,
   },
+
   confirmButton: {
     width: '100%',
     height: 54,
@@ -1896,32 +1819,46 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 22,
   },
+
   confirmButtonText: {
     color: WHITE,
     fontWeight: '900',
     fontSize: 14,
   },
+
   secureNote: {
     fontSize: 11,
     color: MUTED,
     marginTop: 18,
   },
+
   processingScreen: {
     flex: 1,
-    backgroundColor: WHITE,
+    backgroundColor: BACKGROUND,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 35,
   },
+
   processingContent: {
     alignItems: 'center',
   },
+
+  processingBrand: {
+    color: GREEN,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginTop: 25,
+  },
+
   processingTitle: {
-    color: BLACK,
+    color: WHITE,
     fontSize: 20,
     fontWeight: '900',
-    marginTop: 24,
+    marginTop: 15,
   },
+
   processingSubtitle: {
     color: MUTED,
     fontSize: 13,
@@ -1929,30 +1866,47 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 10,
   },
+
   resultContent: {
     padding: 25,
     alignItems: 'center',
     paddingBottom: 45,
   },
-  resultIcon: {
-    width: 82,
-    height: 82,
-    borderRadius: 41,
+
+  resultBrand: {
+    color: GREEN,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginTop: 25,
+  },
+
+  resultIndicator: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 2,
+    borderColor: GREEN,
+    backgroundColor: SURFACE,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 35,
+    marginTop: 28,
   },
+
   resultIconText: {
-    fontSize: 43,
+    color: GREEN,
+    fontSize: 40,
     fontWeight: '900',
   },
+
   resultTitle: {
-    color: BLACK,
+    color: WHITE,
     fontSize: 21,
     fontWeight: '900',
     marginTop: 22,
     textAlign: 'center',
   },
+
   resultMessage: {
     color: MUTED,
     fontSize: 13,
@@ -1960,62 +1914,77 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 9,
   },
+
   resultAmountCard: {
     width: '100%',
-    backgroundColor: LIGHT_GREEN,
+    backgroundColor: SURFACE,
+    borderWidth: 1,
+    borderColor: BORDER,
     borderRadius: 15,
     padding: 17,
     alignItems: 'center',
     marginTop: 25,
   },
+
   resultAmountLabel: {
-    color: DARK_GREEN,
+    color: MUTED,
     fontSize: 12,
     fontWeight: '700',
   },
+
   resultAmount: {
-    color: DARK_GREEN,
+    color: GREEN,
     fontSize: 23,
     fontWeight: '900',
     marginTop: 6,
   },
+
   referenceCard: {
     width: '100%',
     borderWidth: 1,
     borderColor: BORDER,
+    backgroundColor: SURFACE,
     borderRadius: 13,
     padding: 14,
     marginTop: 12,
   },
+
   referenceLabel: {
     color: MUTED,
     fontSize: 11,
   },
+
   referenceValue: {
-    color: BLACK,
+    color: WHITE,
     fontSize: 13,
     fontWeight: '800',
     marginTop: 6,
   },
+
   pinResultCard: {
     width: '100%',
-    backgroundColor: LIGHT_GREEN,
+    backgroundColor: SURFACE,
+    borderWidth: 1,
+    borderColor: GREEN,
     borderRadius: 14,
     padding: 16,
     marginTop: 15,
   },
+
   pinResultHeading: {
-    color: DARK_GREEN,
+    color: GREEN,
     fontSize: 13,
     fontWeight: '900',
     marginBottom: 9,
   },
+
   purchasedCode: {
-    color: DARK_GREEN,
+    color: WHITE,
     fontSize: 16,
     fontWeight: '900',
     marginTop: 5,
   },
+
   requeryButton: {
     width: '100%',
     height: 52,
@@ -2025,11 +1994,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 22,
   },
+
   requeryButtonText: {
     color: WHITE,
     fontSize: 13,
     fontWeight: '900',
   },
+
   unknownNote: {
     color: MUTED,
     fontSize: 12,
@@ -2037,6 +2008,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 18,
   },
+
   resultDoneButton: {
     width: '100%',
     height: 53,
@@ -2046,6 +2018,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 22,
   },
+
   resultDoneText: {
     color: WHITE,
     fontSize: 14,
