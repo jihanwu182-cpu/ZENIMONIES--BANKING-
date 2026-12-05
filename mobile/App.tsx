@@ -58,6 +58,7 @@ import ExternalBankTransferReviewScreen from './screens/ExternalBankTransferRevi
 import ExternalBankTransferPinScreen from './screens/ExternalBankTransferPinScreen';
 import ExternalBankTransferSuccessScreen from './screens/ExternalBankTransferSuccessScreen';
 import KYCScreen from './screens/KYCScreen';
+import HelpCenterScreen from './screens/HelpCenterScreen';
 
 import {
   registerPushNotifications,
@@ -65,7 +66,7 @@ import {
 } from './services/pushNotificationService';
 
 // ======================================================
-// ZENIMONIES BANKING — MOBILE APPLICATION
+// ZENIMONIES — MOBILE APPLICATION
 // File: mobile/App.tsx
 // ======================================================
 
@@ -86,6 +87,7 @@ type Screen =
   | 'register'
   | 'home'
   | 'kyc'
+  | 'help'
   | 'add-money'
   | 'profile'
   | 'settings'
@@ -2232,6 +2234,11 @@ const handleElectricityRequery =
       return;
     }
 
+    if (tab === 'Help') {
+      setScreen('help');
+      return;
+    }
+
     if (tab === 'Settings') {
       setScreen('settings');
       return;
@@ -3100,6 +3107,35 @@ if (screen === 'kyc' && session) {
     </SafeAreaView>
   );
 }
+  // ====================================================
+  // HELP CENTER
+  // ====================================================
+
+  if (screen === 'help' && session) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" />
+
+        <HelpCenterScreen
+          onBack={() => setScreen('home')}
+          onSupportPress={(type) => {
+            const supportTitles: Record<string, string> = {
+              general: 'Contact Support',
+              transaction: 'Report a Transaction',
+              security: 'Suspicious Activity',
+              'account-access': 'Account Access',
+            };
+
+            Alert.alert(
+              supportTitles[type] || 'ZENIMONIES Support',
+              'This support request flow has not been connected yet. Please contact the official ZENIMONIES support channel while this feature is being completed.'
+            );
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
+
   // ====================================================
   // PERSONAL DASHBOARD
   // ====================================================
