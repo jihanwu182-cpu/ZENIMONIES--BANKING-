@@ -9,6 +9,8 @@ import React, {
 
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,7 +22,6 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  Alert,
 } from 'react-native';
 
 import { useTheme } from '../theme/ThemeContext';
@@ -56,6 +57,11 @@ type PaymentResult = {
 
 const API_BASE =
   'https://zenimonies-banking.onrender.com/api';
+
+const EDUCATION_LOGOS = {
+  waec: 'https://waecinternational.org/timetable/images/logo.png',
+  jamb: 'https://www.nigeriaprivateschools.com/blogimages/JAMB%20LOGO.jpg',
+};
 
 const formatNaira = (value: number) =>
   `₦${Number(value || 0).toLocaleString('en-NG', {
@@ -693,6 +699,16 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 active && styles.activeCard,
               ]}
             >
+              <Image
+               source={{
+              uri: service.id === 'jamb'
+               ? EDUCATION_LOGOS.jamb
+               : EDUCATION_LOGOS.waec,
+            }}
+                 style={styles.serviceLogo}
+                resizeMode="contain"
+              />
+             
               <View style={styles.serviceDetails}>
                 <Text style={styles.serviceTitle}>
                   {service.title}
@@ -1940,6 +1956,14 @@ const createStyles = (colors: any, isDark: boolean) =>
       textAlign: 'center',
       marginTop: 18,
     },
+
+    serviceLogo: {
+     width: 54,
+     height: 54,
+     marginRight: 14,
+     borderRadius: 8,
+     backgroundColor: '#FFFFFF',
+   },
 
     resultDoneButton: {
       width: '100%',
