@@ -19,7 +19,6 @@ type CategoryId =
   | 'bills'
   | 'wallet'
   | 'cards'
-  | 'business'
   | 'security'
   | 'kyc';
 
@@ -189,34 +188,6 @@ const categories: Category[] = [
         question: 'Can I use my ZENIMONIES card for online payments?',
         answer:
           'Card functionality depends on the card product and services available to your account. Check the Cards section for the services currently enabled.',
-      },
-    ],
-  },
-  {
-    id: 'business',
-    title: 'Business',
-    description: 'Help for ZENIMONIES business customers and POS services.',
-    icon: '🏢',
-    faqs: [
-      {
-        question: 'How do I open a business account?',
-        answer:
-          'Use the Business section of ZENIMONIES and complete the business registration and verification process applicable to your account.',
-      },
-      {
-        question: 'Do I need CAC documents immediately?',
-        answer:
-          'CAC documentation is required when upgrading a business account to the applicable Level 4 verification stage. It is not required for initial business registration or Levels 1–3 under the current ZENIMONIES business verification flow.',
-      },
-      {
-        question: 'Can I access my business dashboard before POS approval?',
-        answer:
-          'Yes. Business account access and POS approval are separate processes. A business customer can access the business dashboard without waiting for POS approval.',
-      },
-      {
-        question: 'What is the business POS?',
-        answer:
-          'The ZENIMONIES business POS service is intended to provide businesses with payment acceptance functionality. POS application and approval are handled separately from the business account.',
       },
     ],
   },
