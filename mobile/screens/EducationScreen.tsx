@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -199,6 +198,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [transactionPin, setTransactionPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const pinInputRef = useRef<TextInput>(null);
 
   const [processingVisible, setProcessingVisible] = useState(false);
   const [resultModalVisible, setResultModalVisible] = useState(false);
@@ -1093,22 +1093,43 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               Confirm your education payment securely.
             </Text>
 
-            <TextInput
-              value={transactionPin}
-              onChangeText={(value) => {
-                setTransactionPin(
-                  value.replace(/\D/g, '').slice(0, 4)
-                );
-                setPinError('');
-              }}
-              keyboardType="number-pad"
-              secureTextEntry
-              maxLength={4}
-              autoFocus
-              placeholder="••••"
-              placeholderTextColor={colors.textMuted}
-              style={styles.pinInput}
-            />
+            <TouchableOpacity
+              activeOpacity={1}
+              style={styles.pinBoxesContainer}
+              onPress={() => pinInputRef.current?.focus()}
+              accessibilityRole="button"
+              accessibilityLabel="Enter your four-digit transaction PIN"
+            >
+              {Array.from({ length: 4 }).map((_, index) => (
+                <View
+                  key={`pin-box-${index}`}
+                  style={[
+                    styles.pinBox,
+                    index === transactionPin.length && styles.pinBoxActive,
+                  ]}
+                >
+                  <Text style={styles.pinDot}>
+                    {transactionPin.length > index ? '•' : ''}
+                  </Text>
+                </View>
+              ))}
+              <TextInput
+                ref={pinInputRef}
+                value={transactionPin}
+                onChangeText={(value) => {
+                  setTransactionPin(value.replace(/\D/g, '').slice(0, 4));
+                  setPinError('');
+                }}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                autoFocus
+                caretHidden
+                contextMenuHidden
+                accessible={false}
+                style={styles.hiddenPinInput}
+              />
+            </TouchableOpacity>
 
             {!!pinError && (
               <Text style={styles.pinError}>{pinError}</Text>
@@ -1785,18 +1806,45 @@ const createStyles = (colors: any, isDark: boolean) =>
       marginTop: 8,
     },
 
-    pinInput: {
-      width: '75%',
+    pinBoxesContainer: {
+      width: '78%',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 28,
+      position: 'relative',
+    },
+
+    pinBox: {
+      width: 58,
       height: 62,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.surface,
-      borderRadius: 15,
-      marginTop: 28,
-      textAlign: 'center',
-      fontSize: 25,
-      letterSpacing: 12,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    pinBoxActive: {
+      borderColor: colors.primary,
+      borderWidth: 2,
+    },
+
+    pinDot: {
       color: colors.text,
+      fontSize: 30,
+      lineHeight: 36,
+      fontWeight: '800',
+    },
+
+    hiddenPinInput: {
+      position: 'absolute',
+      width: 1,
+      height: 1,
+      opacity: 0,
+      left: 0,
+      bottom: 0,
     },
 
     pinError: {
