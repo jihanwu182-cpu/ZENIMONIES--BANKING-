@@ -48,6 +48,7 @@ import TVScreen from './screens/TVScreen';
 import BillsScreen from './screens/BillsScreen';
 import OtherBillsScreen from './screens/OtherBillsScreen';
 import EducationScreen from './screens/EducationScreen';
+import InsuranceScreen from './screens/InsuranceScreen';
 import InternalTransferScreen from './screens/InternalTransferScreen';
 import TransferReviewScreen from './screens/TransferReviewScreen';
 import TransferSuccessScreen from './screens/TransferSuccessScreen';
@@ -98,6 +99,7 @@ type Screen =
   | 'internet'
   | 'other-bills'
   | 'education'
+  | 'insurance'
   | 'tv'
   | 'internal-transfer'
   | 'to-bank'
@@ -2951,12 +2953,7 @@ if (screen === 'other-bills' && session) {
       <OtherBillsScreen
         onBack={() => setScreen('bills')}
         onEducationPress={() => setScreen('education')}
-        onInsurancePress={() => {
-          Alert.alert(
-            'Insurance',
-            'The Insurance screen is coming next.'
-          );
-        }}
+        onInsurancePress={() => setScreen('insurance')}
       />
     </SafeAreaView>
   );
@@ -2969,6 +2966,21 @@ if (screen === 'education' && session) {
       <EducationScreen
         token={session.token}
         onBack={() => setScreen('other-bills')}
+      />
+    </SafeAreaView>
+  );
+}
+
+if (screen === 'insurance' && session) {
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
+      <InsuranceScreen
+        token={session.token}
+        onBack={() => setScreen('other-bills')}
+        onComplete={() => {
+          void loadDashboardData();
+        }}
       />
     </SafeAreaView>
   );
