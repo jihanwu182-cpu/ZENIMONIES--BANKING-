@@ -94,6 +94,75 @@ const SERVICES: {
   },
 ];
 
+const formatEducationCredentials = (value: any): string[] => {
+  if (value === null || value === undefined || value === '') return [];
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+
+    // Some providers return credential data as a JSON string.
+    if (
+      (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+      (trimmed.startsWith('[') && trimmed.endsWith(']'))
+    ) {
+      try {
+        return formatEducationCredentials(JSON.parse(trimmed));
+      } catch {
+        // Continue with normal text formatting when it is not valid JSON.
+      }
+    }
+
+    const formatted = trimmed
+      .replace(/\s*\|\|\s*/g, '\n')
+      .replace(/\s*,\s*(?=(?:serial\s*(?:no|number)|serialno|pin|token)\s*[:=])/gi, '\n')
+      .replace(/\bserial\s*(?:no|number)\s*[:=]\s*/gi, 'Serial No: ')
+      .replace(/\bserialno\s*[:=]\s*/gi, 'Serial No: ')
+      .replace(/\bpin\s*[:=]\s*/gi, 'PIN: ')
+      .replace(/\btoken\s*[:=]\s*/gi, 'Token: ')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n');
+
+    return formatted ? [formatted] : [];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => formatEducationCredentials(item));
+  }
+
+  if (typeof value === 'object') {
+    const serial =
+      value.serialNumber ??
+      value.serial_number ??
+      value.serial_no ??
+      value.serialNo ??
+      value.serialno ??
+      value.SerialNo ??
+      value.serial;
+    const pin =
+      value.pin ?? value.PIN ?? value.token ?? value.Token ?? value.code;
+
+    if (serial !== undefined || pin !== undefined) {
+      return [[
+        serial !== undefined && serial !== null && String(serial).trim()
+          ? `Serial No: ${String(serial).trim()}`
+          : '',
+        pin !== undefined && pin !== null && String(pin).trim()
+          ? `PIN: ${String(pin).trim()}`
+          : '',
+      ].filter(Boolean).join('\n')];
+    }
+
+    return Object.entries(value)
+      .filter(([, item]) => item !== null && item !== undefined && typeof item !== 'object')
+      .map(([key, item]) => `${key}: ${String(item)}`);
+  }
+
+  return [String(value)];
+};
+
 const EducationScreen: React.FC<EducationScreenProps> = ({
   token,
   onBack,
@@ -137,6 +206,23 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
   const [result, setResult] =
     useState<PaymentResult | null>(null);
+
+  const educationCredentials = useMemo(() => {
+    if (result?.status !== 'completed') return [];
+
+    const entries = [
+      ...formatEducationCredentials(result.purchasedCode),
+      ...formatEducationCredentials(result.tokens),
+    ];
+
+    const seen = new Set<string>();
+    return entries.filter((entry) => {
+      const normalized = entry.replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!normalized || seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    });
+  }, [result?.status, result?.purchasedCode, result?.tokens]);
 
   const [requerying, setRequerying] = useState(false);
 
@@ -1172,39 +1258,24 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               </View>
             ) : null}
 
-            {result?.status === 'completed' &&
-            result?.purchasedCode ? (
+            {educationCredentials.length > 0 ? (
               <View style={styles.pinResultCard}>
                 <Text style={styles.pinResultHeading}>
                   Purchased PIN
                 </Text>
-                <Text
-                  selectable
-                  style={styles.purchasedCode}
-                >
-                  {result.purchasedCode}
-                </Text>
-              </View>
-            ) : null}
 
-            {result?.status === 'completed' &&
-            result?.tokens &&
-            result.tokens.length > 0 ? (
-              <View style={styles.pinResultCard}>
-                <Text style={styles.pinResultHeading}>
-                  Purchased tokens
-                </Text>
-
-                {result.tokens.map((item: any, index: number) => (
-                  <Text
-                    key={`token-${index}`}
-                    selectable
-                    style={styles.purchasedCode}
+                {educationCredentials.map((entry, index) => (
+                  <View
+                    key={`education-credential-${index}`}
+                    style={[
+                      styles.credentialItem,
+                      index > 0 && styles.credentialDivider,
+                    ]}
                   >
-                    {typeof item === 'string'
-                      ? item
-                      : JSON.stringify(item)}
-                  </Text>
+                    <Text selectable style={styles.purchasedCode}>
+                      {entry}
+                    </Text>
+                  </View>
                 ))}
               </View>
             ) : null}
@@ -1924,6 +1995,16 @@ const createStyles = (colors: any, isDark: boolean) =>
       fontSize: 13,
       fontWeight: '900',
       marginBottom: 9,
+    },
+
+    credentialItem: {
+      paddingVertical: 8,
+    },
+
+    credentialDivider: {
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      marginTop: 5,
     },
 
     purchasedCode: {
