@@ -1,5 +1,4 @@
 
-
 import React, {
   useCallback,
   useEffect,
@@ -24,6 +23,8 @@ import {
   Alert,
 } from 'react-native';
 
+import { useTheme } from '../theme/ThemeContext';
+
 type EducationService =
   | 'waec-registration'
   | 'waec'
@@ -40,8 +41,6 @@ interface EducationScreenProps {
   token: string;
   onBack?: () => void;
   onComplete?: () => void;
-  colors?: Record<string, string>;
-  isDark?: boolean;
 }
 
 type PaymentResult = {
@@ -58,27 +57,13 @@ type PaymentResult = {
 const API_BASE =
   'https://zenimonies-banking.onrender.com/api';
 
-// ZENIMONIES dark theme
-const GREEN = '#00843D';
-const DARK_GREEN = '#006B32';
-const BACKGROUND = '#101411';
-const SURFACE = '#1B211D';
-const SURFACE_ALT = '#222A24';
-const WHITE = '#FFFFFF';
-const TEXT = '#FFFFFF';
-const MUTED = '#A0AAA2';
-const BORDER = '#303A32';
-
 const formatNaira = (value: number) =>
   `₦${Number(value || 0).toLocaleString('en-NG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 
-const getErrorMessage = (
-  data: any,
-  fallback: string
-) =>
+const getErrorMessage = (data: any, fallback: string) =>
   data?.message || data?.error || fallback;
 
 const SERVICES: {
@@ -108,6 +93,14 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   onBack,
   onComplete,
 }) => {
+  const { colors, mode } = useTheme();
+  const isDark = mode === 'dark';
+
+  const styles = useMemo(
+    () => createStyles(colors, isDark),
+    [colors, isDark]
+  );
+
   const [selectedService, setSelectedService] =
     useState<EducationService>('waec-registration');
 
@@ -122,19 +115,16 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   const [quantity, setQuantity] = useState('1');
   const [profileId, setProfileId] = useState('');
 
-  // JAMB verification
   const [verifiedName, setVerifiedName] = useState('');
   const [verifyingJamb, setVerifyingJamb] = useState(false);
   const [jambVerified, setJambVerified] = useState(false);
   const [verificationMessage, setVerificationMessage] =
     useState('');
 
-  // Transaction PIN
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [transactionPin, setTransactionPin] = useState('');
   const [pinError, setPinError] = useState('');
 
-  // Processing and result
   const [processingVisible, setProcessingVisible] = useState(false);
   const [resultModalVisible, setResultModalVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -162,8 +152,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
   const validPhone = /^0\d{10}$/.test(phone.trim());
 
-  const validProfileId =
-    /^\d{10}$/.test(profileId.trim());
+  const validProfileId = /^\d{10}$/.test(profileId.trim());
 
   const estimatedTotal =
     selectedPlan && validQuantity
@@ -238,7 +227,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
       } catch (error: any) {
         setPlansError(
           error?.message ||
-          'Unable to load education plans. Please try again.'
+            'Unable to load education plans. Please try again.'
         );
       } finally {
         setLoadingPlans(false);
@@ -308,12 +297,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         ) {
           setVerificationMessage(
             data?.message ||
-            'Verification is processing. Please try again shortly.'
+              'Verification is processing. Please try again shortly.'
           );
         } else {
           setVerificationMessage(
             data?.message ||
-            'JAMB Profile ID could not be verified.'
+              'JAMB Profile ID could not be verified.'
           );
         }
       } catch (error: any) {
@@ -364,10 +353,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
   const validatePurchase = () => {
     if (!selectedPlan) {
-      Alert.alert(
-        'Select a plan',
-        'Please select an education plan.'
-      );
+      Alert.alert('Select a plan', 'Please select an education plan.');
       return false;
     }
 
@@ -427,13 +413,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   // PURCHASE EDUCATION
 
   const handlePurchase = async () => {
-    if (
-      purchaseInProgressRef.current ||
-      submitting
-    ) {
-      return;
-    }
-
+    if (purchaseInProgressRef.current || submitting) return;
     if (!validatePurchase()) return;
 
     if (!/^\d{4}$/.test(transactionPin)) {
@@ -463,21 +443,15 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     }
 
     try {
-      const response = await fetch(
-        `${API_BASE}/education`,
-        {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify(requestBody),
-        }
-      );
+      const response = await fetch(`${API_BASE}/education`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify(requestBody),
+      });
 
       const data = await response.json();
 
-      if (
-        data?.status === 'completed' &&
-        data?.success
-      ) {
+      if (data?.status === 'completed' && data?.success) {
         setResult({
           status: 'completed',
           reference: data?.reference,
@@ -485,12 +459,9 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           message:
             data?.message || 'Education payment successful.',
           purchasedCode: data?.purchasedCode || null,
-          tokens: Array.isArray(data?.tokens)
-            ? data.tokens
-            : [],
+          tokens: Array.isArray(data?.tokens) ? data.tokens : [],
           amount: Number(data?.amount || estimatedTotal),
-          customerName:
-            data?.customerName || verifiedName || null,
+          customerName: data?.customerName || verifiedName || null,
         });
 
         setProcessingVisible(false);
@@ -498,10 +469,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         return;
       }
 
-      if (
-        data?.status === 'pending' ||
-        response.status === 202
-      ) {
+      if (data?.status === 'pending' || response.status === 202) {
         setResult({
           status: 'pending',
           reference: data?.reference,
@@ -588,15 +556,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
       const data = await response.json();
 
-      if (
-        data?.status === 'completed' &&
-        data?.success
-      ) {
+      if (data?.status === 'completed' && data?.success) {
         setResult((previous) => ({
           ...previous!,
           status: 'completed',
-          reference:
-            data?.reference || previous?.reference,
+          reference: data?.reference || previous?.reference,
           message:
             data?.message ||
             'Education payment completed successfully.',
@@ -608,7 +572,6 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             ? data.tokens
             : previous?.tokens || [],
         }));
-
         return;
       }
 
@@ -616,13 +579,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         setResult((previous) => ({
           ...previous!,
           status: 'failed',
-          reference:
-            data?.reference || previous?.reference,
+          reference: data?.reference || previous?.reference,
           message:
             data?.message ||
             'Education payment failed. Please check your wallet balance.',
         }));
-
         return;
       }
 
@@ -641,16 +602,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             ? data.tokens
             : previous?.tokens || [],
         }));
-
         return;
       }
 
       Alert.alert(
         'Status unavailable',
-        getErrorMessage(
-          data,
-          'Unable to confirm the payment status.'
-        )
+        getErrorMessage(data, 'Unable to confirm the payment status.')
       );
     } catch {
       Alert.alert(
@@ -685,13 +642,11 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
     loadPlans(selectedService);
   };
 
-  // MAIN SCREEN
-
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar
-        barStyle="light-content"
-        backgroundColor={BACKGROUND}
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.background}
       />
 
       <View style={styles.header}>
@@ -717,22 +672,17 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.introCard}>
-          <Text style={styles.introTitle}>
-            Education payments
-          </Text>
+          <Text style={styles.introTitle}>Education payments</Text>
           <Text style={styles.introDescription}>
             Purchase examination PINs securely with your
             ZENIMONIES wallet.
           </Text>
         </View>
 
-        <Text style={styles.sectionTitle}>
-          Select a service
-        </Text>
+        <Text style={styles.sectionTitle}>Select a service</Text>
 
         {SERVICES.map((service) => {
-          const active =
-            selectedService === service.id;
+          const active = selectedService === service.id;
 
           return (
             <TouchableOpacity
@@ -765,9 +715,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         })}
 
         <View style={styles.planHeading}>
-          <Text style={styles.sectionTitle}>
-            Select a plan
-          </Text>
+          <Text style={styles.sectionTitle}>Select a plan</Text>
 
           <TouchableOpacity
             onPress={() => loadPlans(selectedService)}
@@ -779,16 +727,17 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
         {loadingPlans ? (
           <View style={styles.loadingPlans}>
-            <ActivityIndicator color={GREEN} size="small" />
+            <ActivityIndicator
+              color={colors.primary}
+              size="small"
+            />
             <Text style={styles.loadingText}>
               Loading available plans...
             </Text>
           </View>
         ) : plansError ? (
           <View style={styles.errorCard}>
-            <Text style={styles.errorText}>
-              {plansError}
-            </Text>
+            <Text style={styles.errorText}>{plansError}</Text>
 
             <TouchableOpacity
               style={styles.retryButton}
@@ -800,8 +749,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
         ) : (
           plans.map((plan) => {
             const active =
-              selectedPlan?.variation_code ===
-              plan.variation_code;
+              selectedPlan?.variation_code === plan.variation_code;
 
             return (
               <TouchableOpacity
@@ -813,10 +761,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 ]}
               >
                 <View style={styles.planDetails}>
-                  <Text style={styles.planName}>
-                    {plan.name}
-                  </Text>
-
+                  <Text style={styles.planName}>{plan.name}</Text>
                   <Text style={styles.planAmount}>
                     {formatNaira(plan.amount)}
                   </Text>
@@ -839,9 +784,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
           <>
             {isJamb && (
               <View style={styles.formSection}>
-                <Text style={styles.label}>
-                  JAMB Profile ID
-                </Text>
+                <Text style={styles.label}>JAMB Profile ID</Text>
 
                 <TextInput
                   value={profileId}
@@ -852,7 +795,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   }}
                   keyboardType="number-pad"
                   placeholder="Enter your JAMB Profile ID"
-                  placeholderTextColor={MUTED}
+                  placeholderTextColor={colors.textMuted}
                   maxLength={10}
                   style={[
                     styles.input,
@@ -864,7 +807,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
                 {verifyingJamb && (
                   <View style={styles.verificationStatus}>
-                    <ActivityIndicator color={GREEN} />
+                    <ActivityIndicator color={colors.primary} />
                     <Text style={styles.verificationPending}>
                       Verifying JAMB Profile ID...
                     </Text>
@@ -897,9 +840,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
             {isQuantityService && (
               <View style={styles.formSection}>
-                <Text style={styles.label}>
-                  Quantity
-                </Text>
+                <Text style={styles.label}>Quantity</Text>
 
                 <TextInput
                   value={quantity}
@@ -908,7 +849,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                   }
                   keyboardType="number-pad"
                   placeholder="Enter quantity"
-                  placeholderTextColor={MUTED}
+                  placeholderTextColor={colors.textMuted}
                   style={styles.input}
                 />
 
@@ -919,9 +860,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             )}
 
             <View style={styles.formSection}>
-              <Text style={styles.label}>
-                Phone number
-              </Text>
+              <Text style={styles.label}>Phone number</Text>
 
               <TextInput
                 value={phone}
@@ -930,7 +869,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 }
                 keyboardType="phone-pad"
                 placeholder="08012345678"
-                placeholderTextColor={MUTED}
+                placeholderTextColor={colors.textMuted}
                 maxLength={11}
                 style={styles.input}
               />
@@ -967,9 +906,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
               {isQuantityService && (
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>
-                    Quantity
-                  </Text>
+                  <Text style={styles.summaryLabel}>Quantity</Text>
                   <Text style={styles.summaryValue}>
                     {validQuantity ? selectedQuantity : '—'}
                   </Text>
@@ -1042,9 +979,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
 
           <KeyboardAvoidingView
             style={styles.pinContent}
-            behavior={
-              Platform.OS === 'ios' ? 'padding' : undefined
-            }
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
             <Text style={styles.pinBrand}>ZENIMONIES</Text>
 
@@ -1069,14 +1004,12 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
               maxLength={4}
               autoFocus
               placeholder="••••"
-              placeholderTextColor={MUTED}
+              placeholderTextColor={colors.textMuted}
               style={styles.pinInput}
             />
 
             {!!pinError && (
-              <Text style={styles.pinError}>
-                {pinError}
-              </Text>
+              <Text style={styles.pinError}>{pinError}</Text>
             )}
 
             <View style={styles.pinAmountCard}>
@@ -1091,13 +1024,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             <TouchableOpacity
               style={[
                 styles.confirmButton,
-                transactionPin.length !== 4 &&
-                  styles.disabledButton,
+                transactionPin.length !== 4 && styles.disabledButton,
               ]}
               onPress={handlePurchase}
-              disabled={
-                transactionPin.length !== 4 || submitting
-              }
+              disabled={transactionPin.length !== 4 || submitting}
             >
               <Text style={styles.confirmButtonText}>
                 Confirm payment
@@ -1120,7 +1050,10 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
       >
         <SafeAreaView style={styles.processingScreen}>
           <View style={styles.processingContent}>
-            <ActivityIndicator size="large" color={GREEN} />
+            <ActivityIndicator
+              size="large"
+              color={colors.primary}
+            />
 
             <Text style={styles.processingBrand}>
               ZENIMONIES
@@ -1161,9 +1094,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
             contentContainerStyle={styles.resultContent}
             showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.resultBrand}>
-              ZENIMONIES
-            </Text>
+            <Text style={styles.resultBrand}>ZENIMONIES</Text>
 
             <View style={styles.resultIndicator}>
               <Text style={styles.resultIconText}>
@@ -1273,7 +1204,7 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
                 disabled={requerying}
               >
                 {requerying ? (
-                  <ActivityIndicator color={WHITE} />
+                  <ActivityIndicator color={colors.white} />
                 ) : (
                   <Text style={styles.requeryButtonText}>
                     Check payment status
@@ -1317,713 +1248,714 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   );
 };
 
-// DARK MODE STYLES
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: BACKGROUND,
-  },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    backgroundColor: BACKGROUND,
-  },
-
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  backText: {
-    fontSize: 32,
-    lineHeight: 35,
-    marginTop: -4,
-    color: WHITE,
-  },
-
-  headerText: {
-    marginLeft: 13,
-  },
-
-  brandName: {
-    color: GREEN,
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 2,
-    marginBottom: 3,
-  },
-
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: WHITE,
-  },
-
-  headerSubtitle: {
-    fontSize: 12,
-    marginTop: 3,
-    color: MUTED,
-  },
-
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-  },
-
-  introCard: {
-    backgroundColor: SURFACE,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 18,
-    marginBottom: 25,
-  },
-
-  introTitle: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: WHITE,
-  },
-
-  introDescription: {
-    fontSize: 12,
-    color: MUTED,
-    lineHeight: 19,
-    marginTop: 7,
-  },
-
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: WHITE,
-    marginBottom: 12,
-  },
-
-  serviceCard: {
-    backgroundColor: SURFACE,
-    borderColor: BORDER,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-
-  activeCard: {
-    borderColor: GREEN,
-    borderWidth: 1.5,
-  },
-
-  serviceDetails: {
-    flex: 1,
-  },
-
-  serviceTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: WHITE,
-  },
-
-  serviceDescription: {
-    fontSize: 11,
-    color: MUTED,
-    marginTop: 5,
-  },
-
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.7,
-    borderColor: MUTED,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  radioOuterActive: {
-    borderColor: GREEN,
-  },
-
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: GREEN,
-  },
-
-  planHeading: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 17,
-  },
-
-  refreshText: {
-    color: GREEN,
-    fontSize: 12,
-    fontWeight: '800',
-    marginBottom: 12,
-  },
-
-  loadingPlans: {
-    padding: 25,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  loadingText: {
-    fontSize: 12,
-    marginTop: 10,
-    color: MUTED,
-  },
-
-  errorCard: {
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 12,
-  },
-
-  errorText: {
-    color: MUTED,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-
-  retryButton: {
-    alignSelf: 'flex-start',
-    marginTop: 12,
-  },
-
-  retryText: {
-    color: GREEN,
-    fontWeight: '800',
-  },
-
-  planCard: {
-    backgroundColor: SURFACE,
-    borderColor: BORDER,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 15,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-
-  planDetails: {
-    flex: 1,
-  },
-
-  planName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: WHITE,
-  },
-
-  planAmount: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: GREEN,
-    marginTop: 6,
-  },
-
-  formSection: {
-    marginTop: 17,
-  },
-
-  label: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: WHITE,
-    marginBottom: 9,
-  },
-
-  input: {
-    height: 52,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    paddingHorizontal: 15,
-    fontSize: 14,
-    color: WHITE,
-  },
-
-  verifiedInput: {
-    borderColor: GREEN,
-  },
-
-  helperText: {
-    fontSize: 11,
-    color: MUTED,
-    marginTop: 7,
-  },
-
-  verificationStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 14,
-    padding: 14,
-    backgroundColor: SURFACE_ALT,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-  },
-
-  verificationPending: {
-    color: WHITE,
-    fontSize: 13,
-    fontWeight: '700',
-    marginLeft: 10,
-  },
-
-  verificationError: {
-    color: MUTED,
-    fontSize: 12,
-    marginTop: 12,
-    lineHeight: 18,
-  },
-
-  verifiedCard: {
-    marginTop: 12,
-    padding: 13,
-    borderRadius: 12,
-    backgroundColor: SURFACE_ALT,
-    borderWidth: 1,
-    borderColor: GREEN,
-  },
-
-  verifiedTitle: {
-    color: GREEN,
-    fontWeight: '800',
-    fontSize: 12,
-  },
-
-  verifiedName: {
-    color: WHITE,
-    fontWeight: '700',
-    fontSize: 14,
-    marginTop: 5,
-  },
-
-  summaryCard: {
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 16,
-    borderRadius: 15,
-    marginTop: 22,
-  },
-
-  summaryHeading: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: WHITE,
-    marginBottom: 14,
-  },
-
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 11,
-  },
-
-  summaryLabel: {
-    fontSize: 12,
-    color: MUTED,
-    flex: 1,
-  },
-
-  summaryValue: {
-    fontSize: 12,
-    color: WHITE,
-    fontWeight: '700',
-    flex: 1,
-    textAlign: 'right',
-  },
-
-  summaryDivider: {
-    height: 1,
-    backgroundColor: BORDER,
-    marginVertical: 5,
-  },
-
-  totalLabel: {
-    color: WHITE,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-
-  totalAmount: {
-    color: GREEN,
-    fontSize: 17,
-    fontWeight: '900',
-  },
-
-  continueButton: {
-    height: 54,
-    borderRadius: 14,
-    backgroundColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 20,
-  },
-
-  continueButtonText: {
-    color: WHITE,
-    fontSize: 14,
-    fontWeight: '900',
-  },
-
-  disabledButton: {
-    opacity: 0.45,
-  },
-
-  bottomSpace: {
-    height: 35,
-  },
-
-  fullScreenModal: {
-    flex: 1,
-    backgroundColor: BACKGROUND,
-  },
-
-  modalHeader: {
-    minHeight: 58,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER,
-    backgroundColor: BACKGROUND,
-  },
-
-  modalBackButton: {
-    width: 42,
-    height: 42,
-    justifyContent: 'center',
-  },
-
-  modalBackText: {
-    fontSize: 32,
-    color: WHITE,
-    lineHeight: 35,
-  },
-
-  modalHeaderTitle: {
-    color: WHITE,
-    fontSize: 16,
-    fontWeight: '900',
-  },
-
-  headerSpacer: {
-    width: 42,
-  },
-
-  pinContent: {
-    flex: 1,
-    backgroundColor: BACKGROUND,
-    paddingHorizontal: 25,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  pinBrand: {
-    color: GREEN,
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    marginBottom: 25,
-  },
-
-  pinTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: WHITE,
-    textAlign: 'center',
-  },
-
-  pinSubtitle: {
-    color: MUTED,
-    fontSize: 13,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-
-  pinInput: {
-    width: '75%',
-    height: 62,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    borderRadius: 15,
-    marginTop: 28,
-    textAlign: 'center',
-    fontSize: 25,
-    letterSpacing: 12,
-    color: WHITE,
-  },
-
-  pinError: {
-    color: MUTED,
-    fontSize: 12,
-    marginTop: 10,
-  },
-
-  pinAmountCard: {
-    width: '100%',
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 15,
-    padding: 17,
-    marginTop: 28,
-    alignItems: 'center',
-  },
-
-  pinAmountLabel: {
-    color: MUTED,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-
-  pinAmount: {
-    color: GREEN,
-    fontSize: 23,
-    fontWeight: '900',
-    marginTop: 6,
-  },
-
-  confirmButton: {
-    width: '100%',
-    height: 54,
-    backgroundColor: GREEN,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 22,
-  },
-
-  confirmButtonText: {
-    color: WHITE,
-    fontWeight: '900',
-    fontSize: 14,
-  },
-
-  secureNote: {
-    fontSize: 11,
-    color: MUTED,
-    marginTop: 18,
-  },
-
-  processingScreen: {
-    flex: 1,
-    backgroundColor: BACKGROUND,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 35,
-  },
-
-  processingContent: {
-    alignItems: 'center',
-  },
-
-  processingBrand: {
-    color: GREEN,
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    marginTop: 25,
-  },
-
-  processingTitle: {
-    color: WHITE,
-    fontSize: 20,
-    fontWeight: '900',
-    marginTop: 15,
-  },
-
-  processingSubtitle: {
-    color: MUTED,
-    fontSize: 13,
-    lineHeight: 21,
-    textAlign: 'center',
-    marginTop: 10,
-  },
-
-  resultContent: {
-    padding: 25,
-    alignItems: 'center',
-    paddingBottom: 45,
-  },
-
-  resultBrand: {
-    color: GREEN,
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    marginTop: 25,
-  },
-
-  resultIndicator: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    borderWidth: 2,
-    borderColor: GREEN,
-    backgroundColor: SURFACE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 28,
-  },
-
-  resultIconText: {
-    color: GREEN,
-    fontSize: 40,
-    fontWeight: '900',
-  },
-
-  resultTitle: {
-    color: WHITE,
-    fontSize: 21,
-    fontWeight: '900',
-    marginTop: 22,
-    textAlign: 'center',
-  },
-
-  resultMessage: {
-    color: MUTED,
-    fontSize: 13,
-    lineHeight: 20,
-    textAlign: 'center',
-    marginTop: 9,
-  },
-
-  resultAmountCard: {
-    width: '100%',
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 15,
-    padding: 17,
-    alignItems: 'center',
-    marginTop: 25,
-  },
-
-  resultAmountLabel: {
-    color: MUTED,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-
-  resultAmount: {
-    color: GREEN,
-    fontSize: 23,
-    fontWeight: '900',
-    marginTop: 6,
-  },
-
-  referenceCard: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    borderRadius: 13,
-    padding: 14,
-    marginTop: 12,
-  },
-
-  referenceLabel: {
-    color: MUTED,
-    fontSize: 11,
-  },
-
-  referenceValue: {
-    color: WHITE,
-    fontSize: 13,
-    fontWeight: '800',
-    marginTop: 6,
-  },
-
-  pinResultCard: {
-    width: '100%',
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: GREEN,
-    borderRadius: 14,
-    padding: 16,
-    marginTop: 15,
-  },
-
-  pinResultHeading: {
-    color: GREEN,
-    fontSize: 13,
-    fontWeight: '900',
-    marginBottom: 9,
-  },
-
-  purchasedCode: {
-    color: WHITE,
-    fontSize: 16,
-    fontWeight: '900',
-    marginTop: 5,
-  },
-
-  requeryButton: {
-    width: '100%',
-    height: 52,
-    borderRadius: 13,
-    backgroundColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 22,
-  },
-
-  requeryButtonText: {
-    color: WHITE,
-    fontSize: 13,
-    fontWeight: '900',
-  },
-
-  unknownNote: {
-    color: MUTED,
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-    marginTop: 18,
-  },
-
-  resultDoneButton: {
-    width: '100%',
-    height: 53,
-    borderRadius: 13,
-    backgroundColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 22,
-  },
-
-  resultDoneText: {
-    color: WHITE,
-    fontSize: 14,
-    fontWeight: '900',
-  },
-});
+// THEME-AWARE STYLES
+
+const createStyles = (colors: any, isDark: boolean) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 20,
+      paddingVertical: 14,
+      backgroundColor: colors.background,
+    },
+
+    backButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    backText: {
+      fontSize: 32,
+      lineHeight: 35,
+      marginTop: -4,
+      color: colors.text,
+    },
+
+    headerText: {
+      marginLeft: 13,
+    },
+
+    brandName: {
+      color: colors.primary,
+      fontSize: 11,
+      fontWeight: '900',
+      letterSpacing: 2,
+      marginBottom: 3,
+    },
+
+    headerTitle: {
+      fontSize: 20,
+      fontWeight: '800',
+      color: colors.text,
+    },
+
+    headerSubtitle: {
+      fontSize: 12,
+      marginTop: 3,
+      color: colors.textSecondary,
+    },
+
+    scrollContent: {
+      paddingHorizontal: 20,
+      paddingTop: 8,
+    },
+
+    introCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 18,
+      marginBottom: 25,
+    },
+
+    introTitle: {
+      fontSize: 16,
+      fontWeight: '900',
+      color: colors.text,
+    },
+
+    introDescription: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      lineHeight: 19,
+      marginTop: 7,
+    },
+
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.text,
+      marginBottom: 12,
+    },
+
+    serviceCard: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: 10,
+    },
+
+    activeCard: {
+      borderColor: colors.primary,
+      borderWidth: 1.5,
+    },
+
+    serviceDetails: {
+      flex: 1,
+    },
+
+    serviceTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.text,
+    },
+
+    serviceDescription: {
+      fontSize: 11,
+      color: colors.textSecondary,
+      marginTop: 5,
+    },
+
+    radioOuter: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      borderWidth: 1.7,
+      borderColor: colors.textMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    radioOuterActive: {
+      borderColor: colors.primary,
+    },
+
+    radioInner: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: colors.primary,
+    },
+
+    planHeading: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 17,
+    },
+
+    refreshText: {
+      color: colors.primary,
+      fontSize: 12,
+      fontWeight: '800',
+      marginBottom: 12,
+    },
+
+    loadingPlans: {
+      padding: 25,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    loadingText: {
+      fontSize: 12,
+      marginTop: 10,
+      color: colors.textSecondary,
+    },
+
+    errorCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 14,
+      padding: 16,
+      marginBottom: 12,
+    },
+
+    errorText: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+
+    retryButton: {
+      alignSelf: 'flex-start',
+      marginTop: 12,
+    },
+
+    retryText: {
+      color: colors.primary,
+      fontWeight: '800',
+    },
+
+    planCard: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 15,
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: 10,
+    },
+
+    planDetails: {
+      flex: 1,
+    },
+
+    planName: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.text,
+    },
+
+    planAmount: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.primary,
+      marginTop: 6,
+    },
+
+    formSection: {
+      marginTop: 17,
+    },
+
+    label: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.text,
+      marginBottom: 9,
+    },
+
+    input: {
+      height: 52,
+      borderRadius: 13,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      paddingHorizontal: 15,
+      fontSize: 14,
+      color: colors.text,
+    },
+
+    verifiedInput: {
+      borderColor: colors.primary,
+    },
+
+    helperText: {
+      fontSize: 11,
+      color: colors.textSecondary,
+      marginTop: 7,
+    },
+
+    verificationStatus: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 14,
+      padding: 14,
+      backgroundColor: colors.surfaceSecondary,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+
+    verificationPending: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '700',
+      marginLeft: 10,
+    },
+
+    verificationError: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      marginTop: 12,
+      lineHeight: 18,
+    },
+
+    verifiedCard: {
+      marginTop: 12,
+      padding: 13,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.primary,
+    },
+
+    verifiedTitle: {
+      color: colors.primary,
+      fontWeight: '800',
+      fontSize: 12,
+    },
+
+    verifiedName: {
+      color: colors.text,
+      fontWeight: '700',
+      fontSize: 14,
+      marginTop: 5,
+    },
+
+    summaryCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 16,
+      borderRadius: 15,
+      marginTop: 22,
+    },
+
+    summaryHeading: {
+      fontSize: 14,
+      fontWeight: '900',
+      color: colors.text,
+      marginBottom: 14,
+    },
+
+    summaryRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      marginBottom: 11,
+    },
+
+    summaryLabel: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      flex: 1,
+    },
+
+    summaryValue: {
+      fontSize: 12,
+      color: colors.text,
+      fontWeight: '700',
+      flex: 1,
+      textAlign: 'right',
+    },
+
+    summaryDivider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginVertical: 5,
+    },
+
+    totalLabel: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '800',
+    },
+
+    totalAmount: {
+      color: colors.primary,
+      fontSize: 17,
+      fontWeight: '900',
+    },
+
+    continueButton: {
+      height: 54,
+      borderRadius: 14,
+      backgroundColor: colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 20,
+    },
+
+    continueButtonText: {
+      color: colors.white,
+      fontSize: 14,
+      fontWeight: '900',
+    },
+
+    disabledButton: {
+      opacity: 0.45,
+    },
+
+    bottomSpace: {
+      height: 35,
+    },
+
+    fullScreenModal: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+
+    modalHeader: {
+      minHeight: 58,
+      paddingHorizontal: 20,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      backgroundColor: colors.background,
+    },
+
+    modalBackButton: {
+      width: 42,
+      height: 42,
+      justifyContent: 'center',
+    },
+
+    modalBackText: {
+      fontSize: 32,
+      color: colors.text,
+      lineHeight: 35,
+    },
+
+    modalHeaderTitle: {
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: '900',
+    },
+
+    headerSpacer: {
+      width: 42,
+    },
+
+    pinContent: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingHorizontal: 25,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    pinBrand: {
+      color: colors.primary,
+      fontSize: 12,
+      fontWeight: '900',
+      letterSpacing: 2,
+      marginBottom: 25,
+    },
+
+    pinTitle: {
+      fontSize: 20,
+      fontWeight: '900',
+      color: colors.text,
+      textAlign: 'center',
+    },
+
+    pinSubtitle: {
+      color: colors.textSecondary,
+      fontSize: 13,
+      textAlign: 'center',
+      marginTop: 8,
+    },
+
+    pinInput: {
+      width: '75%',
+      height: 62,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      borderRadius: 15,
+      marginTop: 28,
+      textAlign: 'center',
+      fontSize: 25,
+      letterSpacing: 12,
+      color: colors.text,
+    },
+
+    pinError: {
+      color: colors.error,
+      fontSize: 12,
+      marginTop: 10,
+    },
+
+    pinAmountCard: {
+      width: '100%',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 15,
+      padding: 17,
+      marginTop: 28,
+      alignItems: 'center',
+    },
+
+    pinAmountLabel: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+
+    pinAmount: {
+      color: colors.primary,
+      fontSize: 23,
+      fontWeight: '900',
+      marginTop: 6,
+    },
+
+    confirmButton: {
+      width: '100%',
+      height: 54,
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 22,
+    },
+
+    confirmButtonText: {
+      color: colors.white,
+      fontWeight: '900',
+      fontSize: 14,
+    },
+
+    secureNote: {
+      fontSize: 11,
+      color: colors.textSecondary,
+      marginTop: 18,
+    },
+
+    processingScreen: {
+      flex: 1,
+      backgroundColor: colors.background,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 35,
+    },
+
+    processingContent: {
+      alignItems: 'center',
+    },
+
+    processingBrand: {
+      color: colors.primary,
+      fontSize: 12,
+      fontWeight: '900',
+      letterSpacing: 2,
+      marginTop: 25,
+    },
+
+    processingTitle: {
+      color: colors.text,
+      fontSize: 20,
+      fontWeight: '900',
+      marginTop: 15,
+    },
+
+    processingSubtitle: {
+      color: colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 21,
+      textAlign: 'center',
+      marginTop: 10,
+    },
+
+    resultContent: {
+      padding: 25,
+      alignItems: 'center',
+      paddingBottom: 45,
+    },
+
+    resultBrand: {
+      color: colors.primary,
+      fontSize: 12,
+      fontWeight: '900',
+      letterSpacing: 2,
+      marginTop: 25,
+    },
+
+    resultIndicator: {
+      width: 76,
+      height: 76,
+      borderRadius: 38,
+      borderWidth: 2,
+      borderColor: colors.primary,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 28,
+    },
+
+    resultIconText: {
+      color: colors.primary,
+      fontSize: 40,
+      fontWeight: '900',
+    },
+
+    resultTitle: {
+      color: colors.text,
+      fontSize: 21,
+      fontWeight: '900',
+      marginTop: 22,
+      textAlign: 'center',
+    },
+
+    resultMessage: {
+      color: colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 20,
+      textAlign: 'center',
+      marginTop: 9,
+    },
+
+    resultAmountCard: {
+      width: '100%',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 15,
+      padding: 17,
+      alignItems: 'center',
+      marginTop: 25,
+    },
+
+    resultAmountLabel: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+
+    resultAmount: {
+      color: colors.primary,
+      fontSize: 23,
+      fontWeight: '900',
+      marginTop: 6,
+    },
+
+    referenceCard: {
+      width: '100%',
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      borderRadius: 13,
+      padding: 14,
+      marginTop: 12,
+    },
+
+    referenceLabel: {
+      color: colors.textSecondary,
+      fontSize: 11,
+    },
+
+    referenceValue: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '800',
+      marginTop: 6,
+    },
+
+    pinResultCard: {
+      width: '100%',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderRadius: 14,
+      padding: 16,
+      marginTop: 15,
+    },
+
+    pinResultHeading: {
+      color: colors.primary,
+      fontSize: 13,
+      fontWeight: '900',
+      marginBottom: 9,
+    },
+
+    purchasedCode: {
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: '900',
+      marginTop: 5,
+    },
+
+    requeryButton: {
+      width: '100%',
+      height: 52,
+      borderRadius: 13,
+      backgroundColor: colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 22,
+    },
+
+    requeryButtonText: {
+      color: colors.white,
+      fontSize: 13,
+      fontWeight: '900',
+    },
+
+    unknownNote: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      lineHeight: 19,
+      textAlign: 'center',
+      marginTop: 18,
+    },
+
+    resultDoneButton: {
+      width: '100%',
+      height: 53,
+      borderRadius: 13,
+      backgroundColor: colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 22,
+    },
+
+    resultDoneText: {
+      color: colors.white,
+      fontSize: 14,
+      fontWeight: '900',
+    },
+  });
 
 export default EducationScreen;
