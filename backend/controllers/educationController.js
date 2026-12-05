@@ -103,6 +103,31 @@ const extractTokens = (providerResponse) => {
 };
 
 // ============================================================
+// JAMB VERIFICATION SUCCESS
+//
+// JAMB merchant verification can return:
+// code: 000
+// content.Customer_Name
+//
+// This is separate from purchase transaction status.
+// ============================================================
+
+const isJambVerificationSuccessful = (response) => {
+  const code = String(
+    response?.code ||
+    response?.response_code ||
+    ''
+  ).trim();
+
+  const customerName =
+    response?.content?.Customer_Name ||
+    response?.content?.customer_name ||
+    null;
+
+  return code === '000' && Boolean(customerName);
+};
+
+// ============================================================
 // GET EDUCATION PLANS
 //
 // GET /api/education/plans?service=waec
@@ -232,49 +257,46 @@ const verifyJamb = async (req, res) => {
       service: 'jamb',
     });
 
-const providerResponse = result.response;
+    const providerResponse = result.response;
 
-const customerName =
-  providerResponse?.content?.Customer_Name ||
-  providerResponse?.content?.customer_name ||
-  null;
+    const customerName =
+      providerResponse?.content?.Customer_Name ||
+      providerResponse?.content?.customer_name ||
+      null;
 
-// VTpass JAMB verification uses code 000
-// and Customer_Name to indicate successful verification.
-const verificationSuccessful =
-  String(providerResponse?.code || '').trim() === '000' &&
-  Boolean(customerName);
+    const verificationSuccessful =
+      isJambVerificationSuccessful(providerResponse);
 
-if (!verificationSuccessful) {
-  const providerStatus =
-    getEducationProviderStatus(providerResponse);
+    if (!verificationSuccessful) {
+      const providerStatus =
+        getEducationProviderStatus(providerResponse);
 
-  return res.status(
-    providerStatus === 'pending' ? 202 : 400
-  ).json({
-    success: false,
-    status: providerStatus,
-    code: 'JAMB_PROFILE_VERIFICATION_FAILED',
-    profileId,
-    requestId: result.requestId,
-    message:
-      getProviderMessage(providerResponse) ||
-      (
-        providerStatus === 'pending'
-          ? 'JAMB profile verification is being processed.'
-          : 'JAMB Profile ID could not be verified.'
-      ),
-  });
-}
+      return res.status(
+        providerStatus === 'pending' ? 202 : 400
+      ).json({
+        success: false,
+        status: providerStatus,
+        code: 'JAMB_PROFILE_VERIFICATION_FAILED',
+        profileId,
+        requestId: result.requestId,
+        message:
+          getProviderMessage(providerResponse) ||
+          (
+            providerStatus === 'pending'
+              ? 'JAMB profile verification is being processed.'
+              : 'JAMB Profile ID could not be verified.'
+          ),
+      });
+    }
 
-return res.status(200).json({
-  success: true,
-  status: 'completed',
-  profileId,
-  customerName,
-  requestId: result.requestId,
-  message: 'JAMB Profile ID verified successfully.',
-});
+    return res.status(200).json({
+      success: true,
+      status: 'completed',
+      profileId,
+      customerName,
+      requestId: result.requestId,
+      message: 'JAMB Profile ID verified successfully.',
+    });
   } catch (error) {
     console.error(
       'JAMB profile verification error:',
@@ -304,30 +326,6 @@ return res.status(200).json({
 // PURCHASE EDUCATION PRODUCT
 //
 // POST /api/education
-//
-// WAEC:
-// {
-//   "service": "waec",
-//   "variation_code": "waecdirect",
-//   "phone": "08012345678"
-// }
-//
-// WAEC Registration:
-// {
-//   "service": "waec-registration",
-//   "variation_code": "...",
-//   "phone": "08012345678"
-// }
-//
-// JAMB:
-// {
-//   "service": "jamb",
-//   "variation_code": "utme-no-mock",
-//   "profile_id": "0123456789",
-//   "phone": "08012345678"
-// }
-//
-// transaction_pin is handled by transactionPinMiddleware.
 // ============================================================
 
 const purchase = async (req, res) => {
@@ -485,8 +483,13 @@ const purchase = async (req, res) => {
     }
   }
 
+  const totalAmount = amount * quantity;
+
   // ==========================================================
   // JAMB PROFILE VERIFICATION BEFORE WALLET DEBIT
+  //
+  // Use the same verification-success rule as the
+  // standalone JAMB verification endpoint.
   // ==========================================================
 
   let jambVerification = null;
@@ -499,10 +502,13 @@ const purchase = async (req, res) => {
         service: 'jamb',
       });
 
+      const verificationResponse =
+        jambVerification.response;
+
       const verificationStatus =
-        getEducationProviderStatus(
-          jambVerification.response
-        );
+        isJambVerificationSuccessful(verificationResponse)
+          ? 'completed'
+          : getEducationProviderStatus(verificationResponse);
 
       if (verificationStatus !== 'completed') {
         return res.status(
@@ -512,7 +518,7 @@ const purchase = async (req, res) => {
           status: verificationStatus,
           code: 'JAMB_PROFILE_VERIFICATION_FAILED',
           message:
-            getProviderMessage(jambVerification.response) ||
+            getProviderMessage(verificationResponse) ||
             (
               verificationStatus === 'pending'
                 ? 'JAMB profile verification is still processing. Please try again later.'
@@ -548,8 +554,6 @@ const purchase = async (req, res) => {
 
   const serviceName = getServiceName(serviceId);
 
-  // WAEC uses phone as local customer reference.
-  // JAMB uses the actual JAMB profile ID.
   const billersCode =
     serviceId === EDUCATION_SERVICE_IDS.JAMB
       ? profileId
@@ -609,7 +613,7 @@ const purchase = async (req, res) => {
       });
     }
 
-    if (balance < amount * quantity) {
+    if (balance < totalAmount) {
       await client.query('ROLLBACK');
 
       return res.status(400).json({
@@ -619,14 +623,11 @@ const purchase = async (req, res) => {
       });
     }
 
-    const totalAmount = amount * quantity;
-
     const balanceBefore = balance;
     const balanceAfter = balance - totalAmount;
 
     // --------------------------------------------------------
     // CREATE PENDING BILL PAYMENT
-    // Provider request ID is saved immediately.
     // --------------------------------------------------------
 
     const paymentResult = await client.query(
@@ -663,7 +664,9 @@ const purchase = async (req, res) => {
         account.id,
         serviceName,
         billersCode,
-        jambVerification?.response?.content?.Customer_Name || null,
+        jambVerification?.response?.content?.Customer_Name ||
+          jambVerification?.response?.content?.customer_name ||
+          null,
         totalAmount,
         reference,
         providerRequestId,
@@ -828,8 +831,6 @@ const purchase = async (req, res) => {
 
   const tokens = extractTokens(providerResponse);
 
-  const totalAmount = amount * quantity;
-
   // ==========================================================
   // STEP 3: COMPLETED
   // ==========================================================
@@ -903,6 +904,7 @@ const purchase = async (req, res) => {
       tokens,
       customerName:
         jambVerification?.response?.content?.Customer_Name ||
+        jambVerification?.response?.content?.customer_name ||
         providerResponse?.content?.transactions?.name ||
         null,
       message: 'Education payment successful.',
@@ -1193,10 +1195,6 @@ const requery = async (req, res) => {
   }
 
   try {
-    // ========================================================
-    // FIND CUSTOMER PAYMENT
-    // ========================================================
-
     const paymentResult = await pool.query(
       `
       SELECT
@@ -1252,10 +1250,6 @@ const requery = async (req, res) => {
         message: 'This education payment has already been marked as failed.',
       });
     }
-
-    // ========================================================
-    // ASK VTPASS FOR CURRENT STATUS
-    // ========================================================
 
     const providerResponse =
       await requeryEducationTransaction(requestId);
@@ -1470,10 +1464,6 @@ const requery = async (req, res) => {
 
       const refundedBalance = currentBalance + refundAmount;
 
-      // ------------------------------------------------------
-      // REFUND WALLET
-      // ------------------------------------------------------
-
       await client.query(
         `
         UPDATE accounts
@@ -1484,10 +1474,6 @@ const requery = async (req, res) => {
         `,
         [refundedBalance, lockedPayment.account_id]
       );
-
-      // ------------------------------------------------------
-      // MARK BILL PAYMENT FAILED
-      // ------------------------------------------------------
 
       await client.query(
         `
@@ -1508,10 +1494,6 @@ const requery = async (req, res) => {
         ]
       );
 
-      // ------------------------------------------------------
-      // MARK ORIGINAL TRANSACTION FAILED
-      // ------------------------------------------------------
-
       await client.query(
         `
         UPDATE transactions
@@ -1521,10 +1503,6 @@ const requery = async (req, res) => {
         `,
         [lockedPayment.reference]
       );
-
-      // ------------------------------------------------------
-      // CREATE REFUND TRANSACTION
-      // ------------------------------------------------------
 
       await client.query(
         `
@@ -1626,3 +1604,4 @@ module.exports = {
   purchase,
   requery,
 };
+
