@@ -147,7 +147,7 @@ const TermsOfService: React.FC = () => {
           operated by <strong style={{ color: DARK }}>ZENIMONIES DIGITAL SERVICES LIMITED</strong>{' '}
           (RC: 9974898), registered at{' '}
           <strong style={{ color: DARK }}>
-            No. 8, 3Brimoh Bello Street, Benin City, Edo State, Nigeria
+            No. 8, Brimoh Bello Street, Benin City, Edo State, Nigeria
           </strong>
           . By accessing our website or creating an account, you agree to these Terms and
           our{' '}
@@ -235,7 +235,7 @@ const TermsOfService: React.FC = () => {
             +234 902 025 8550
           </a>
           <br />
-          Registered Office: No. 8, 3Brimoh Bello Street, Benin City, Edo State, Nigeria.
+          Registered Office: No. 8, Brimoh Bello Street, Benin City, Edo State, Nigeria.
         </div>
       </main>
 
