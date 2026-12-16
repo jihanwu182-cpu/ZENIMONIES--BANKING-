@@ -1,5 +1,4 @@
-
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -11,16 +10,18 @@ import {
   Alert,
   SafeAreaView,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 
-interface TVProvider {
+export interface TVProvider {
   id: string;
   name: string;
   shortName: string;
   logo: string;
 }
 
-interface TVPackage {
+export interface TVPackage {
   id: string;
   name: string;
   amount: number;
@@ -28,12 +29,26 @@ interface TVPackage {
   provider?: string;
 }
 
-interface TVCustomer {
+export interface TVCustomer {
   customerName: string;
   customerNumber: string;
 }
 
-interface TVScreenProps {
+export interface TVSubscribeResponse {
+  success?: boolean;
+  pending?: boolean;
+  processing?: boolean;
+  status?: string;
+  httpStatus?: number;
+  message?: string;
+  data?: {
+    status?: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface TVScreenProps {
   onValidate?: (
     provider: string,
     customerNumber: string
@@ -44,9 +59,10 @@ interface TVScreenProps {
     customerNumber: string,
     packageId: string,
     transactionPin: string
-  ) => Promise<any>;
+  ) => Promise<TVSubscribeResponse>;
 
   packages?: TVPackage[];
+  loadingPackages?: boolean;
 }
 
 // ============================================================
@@ -94,16 +110,52 @@ const providers: TVProvider[] = [
 // HELPERS
 // ============================================================
 
-const formatCurrency = (amount: number) => {
-  return `₦${amount.toLocaleString('en-NG')}`;
+const formatCurrency = (amount: number): string => {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  return `₦${safeAmount.toLocaleString('en-NG')}`;
 };
 
-const normalizeStatus = (result: any): string => {
+const normalizeStatus = (result?: TVSubscribeResponse | null): string => {
   return String(
-    result?.status ||
-      result?.data?.status ||
-      ''
+    result?.status ?? result?.data?.status ?? ''
   ).toLowerCase();
+};
+
+interface ExtractedError {
+  message?: string;
+  statusCode?: number;
+  code?: string;
+  hasResponse: boolean;
+}
+
+const extractErrorDetails = (error: unknown): ExtractedError => {
+  if (typeof error !== 'object' || error === null) {
+    return {
+      message: typeof error === 'string' ? error : undefined,
+      hasResponse: false,
+    };
+  }
+
+  const err = error as {
+    message?: unknown;
+    status?: unknown;
+    code?: unknown;
+    response?: { status?: unknown };
+  };
+
+  const statusCode =
+    typeof err.status === 'number'
+      ? err.status
+      : typeof err.response?.status === 'number'
+      ? err.response.status
+      : undefined;
+
+  return {
+    message: typeof err.message === 'string' ? err.message : undefined,
+    statusCode,
+    code: typeof err.code === 'string' ? err.code : undefined,
+    hasResponse: Boolean(err.response),
+  };
 };
 
 // ============================================================
@@ -114,36 +166,55 @@ export default function TVScreen({
   onValidate,
   onSubscribe,
   packages = [],
+  loadingPackages = false,
 }: TVScreenProps) {
-  const [selectedProvider, setSelectedProvider] =
-    useState<string>('dstv');
+  const [selectedProvider, setSelectedProvider] = useState<string>('dstv');
+  const [customerNumber, setCustomerNumber] = useState('');
+  const [customer, setCustomer] = useState<TVCustomer | null>(null);
+  const [selectedPackage, setSelectedPackage] = useState<TVPackage | null>(
+    null
+  );
+  const [transactionPin, setTransactionPin] = useState('');
+  const [loadingValidation, setLoadingValidation] = useState(false);
+  const [loadingSubscription, setLoadingSubscription] = useState(false);
+  const [validated, setValidated] = useState(false);
+  const [showPin, setShowPin] = useState(false);
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
 
-  const [customerNumber, setCustomerNumber] =
-    useState('');
+  // Guards against stale validation responses & rapid double-submit
+  const validationRequestIdRef = useRef(0);
+  const isSubmittingRef = useRef(false);
 
-  const [customer, setCustomer] =
-    useState<TVCustomer | null>(null);
+  const selectedProviderObj = providers.find(
+    p => p.id === selectedProvider
+  );
 
-  const [selectedPackage, setSelectedPackage] =
-    useState<TVPackage | null>(null);
+  // ============================================================
+  // RESET FORM
+  // ============================================================
 
-  const [transactionPin, setTransactionPin] =
-    useState('');
+  const resetForm = () => {
+    validationRequestIdRef.current += 1;
+    setCustomerNumber('');
+    setTransactionPin('');
+    setShowPin(false);
+    setCustomer(null);
+    setSelectedPackage(null);
+    setValidated(false);
+    setPaymentProcessing(false);
+  };
 
-  const [loadingValidation, setLoadingValidation] =
-    useState(false);
-
-  const [loadingSubscription, setLoadingSubscription] =
-    useState(false);
-
-  const [validated, setValidated] =
-    useState(false);
-
-  const [showPin, setShowPin] =
-    useState(false);
-
-  const [paymentProcessing, setPaymentProcessing] =
-    useState(false);
+  const handleConfirmResetPending = () => {
+    Alert.alert(
+      'Reset Transaction',
+      'Only start a new transaction if you have verified your previous payment status in your transaction history.',
+      [
+        { text: 'Stay Here', style: 'cancel' },
+        { text: 'Start New', onPress: resetForm },
+      ]
+    );
+  };
 
   // ============================================================
   // PROVIDER CHANGE
@@ -151,17 +222,22 @@ export default function TVScreen({
 
   const handleProviderChange = (provider: string) => {
     if (
+      loadingValidation ||
       loadingSubscription ||
-      paymentProcessing
-    ) return;
+      paymentProcessing ||
+      provider === selectedProvider
+    ) {
+      return;
+    }
 
+    validationRequestIdRef.current += 1;
     setSelectedProvider(provider);
     setCustomerNumber('');
     setCustomer(null);
     setSelectedPackage(null);
     setTransactionPin('');
+    setShowPin(false);
     setValidated(false);
-    setPaymentProcessing(false);
   };
 
   // ============================================================
@@ -174,8 +250,7 @@ export default function TVScreen({
     }
 
     return (
-      item.provider.toLowerCase() ===
-      selectedProvider.toLowerCase()
+      item.provider.toLowerCase() === selectedProvider.toLowerCase()
     );
   });
 
@@ -184,7 +259,13 @@ export default function TVScreen({
   // ============================================================
 
   const handleValidateCustomer = async () => {
-    if (!customerNumber.trim()) {
+    if (loadingValidation || loadingSubscription || paymentProcessing) {
+      return;
+    }
+
+    const sanitizedNumber = customerNumber.trim();
+
+    if (!sanitizedNumber) {
       Alert.alert(
         'Required',
         'Please enter your Smart Card or IUC number.'
@@ -200,16 +281,22 @@ export default function TVScreen({
       return;
     }
 
+    const requestId = ++validationRequestIdRef.current;
+
     try {
       setLoadingValidation(true);
+      setCustomer(null);
+      setValidated(false);
       setSelectedPackage(null);
       setTransactionPin('');
-      setPaymentProcessing(false);
+      setShowPin(false);
 
-      const result = await onValidate(
-        selectedProvider,
-        customerNumber.trim()
-      );
+      const result = await onValidate(selectedProvider, sanitizedNumber);
+
+      // Ignore stale response if provider changed or form was reset
+      if (requestId !== validationRequestIdRef.current) {
+        return;
+      }
 
       if (!result?.customerName) {
         throw new Error(
@@ -217,25 +304,37 @@ export default function TVScreen({
         );
       }
 
-      setCustomer(result);
+      const normalizedCustomer: TVCustomer = {
+        customerName: result.customerName,
+        customerNumber: result.customerNumber || sanitizedNumber,
+      };
+
+      setCustomer(normalizedCustomer);
       setValidated(true);
 
       Alert.alert(
         'Customer Verified',
-        `Customer: ${result.customerName}`
+        `Customer: ${normalizedCustomer.customerName}`
       );
-    } catch (error: any) {
+    } catch (error: unknown) {
+      if (requestId !== validationRequestIdRef.current) {
+        return;
+      }
+
+      const { message } = extractErrorDetails(error);
       setCustomer(null);
       setValidated(false);
       setSelectedPackage(null);
 
       Alert.alert(
         'Validation Failed',
-        error?.message ||
+        message ||
           'Unable to validate this customer. Please check the number and try again.'
       );
     } finally {
-      setLoadingValidation(false);
+      if (requestId === validationRequestIdRef.current) {
+        setLoadingValidation(false);
+      }
     }
   };
 
@@ -244,20 +343,32 @@ export default function TVScreen({
   // ============================================================
 
   const handleSelectPackage = (item: TVPackage) => {
-    if (
-      paymentProcessing ||
-      loadingSubscription
-    ) return;
+    if (paymentProcessing || loadingSubscription) {
+      return;
+    }
 
     setSelectedPackage(item);
     setTransactionPin('');
+    setShowPin(false);
   };
 
   // ============================================================
   // PAYMENT CONFIRMATION
   // ============================================================
 
-  const handleSubscribe = async () => {
+  const handleSubscribe = () => {
+    if (loadingSubscription || isSubmittingRef.current) {
+      return;
+    }
+
+    if (paymentProcessing) {
+      Alert.alert(
+        'Transaction Processing',
+        'Your previous payment is still processing. Please check your transaction history before starting another payment.'
+      );
+      return;
+    }
+
     if (!customer) {
       Alert.alert(
         'Customer Required',
@@ -274,10 +385,7 @@ export default function TVScreen({
       return;
     }
 
-    if (
-      !transactionPin ||
-      transactionPin.length !== 4
-    ) {
+    if (!transactionPin || transactionPin.length !== 4) {
       Alert.alert(
         'Invalid PIN',
         'Enter your 4-digit transaction PIN.'
@@ -293,29 +401,9 @@ export default function TVScreen({
       return;
     }
 
-    if (paymentProcessing) {
-      Alert.alert(
-        'Transaction Processing',
-        'Your previous payment is still processing. Please do not submit another payment.'
-      );
-      return;
-    }
-
     Alert.alert(
       'Confirm Subscription',
-      `Provider: ${
-        providers.find(
-          p => p.id === selectedProvider
-        )?.name
-      }\n\nCustomer: ${
-        customer.customerName
-      }\n\nCustomer Number: ${
-        customer.customerNumber
-      }\n\nPackage: ${
-        selectedPackage.name
-      }\n\nAmount: ${formatCurrency(
-        selectedPackage.amount
-      )}`,
+      `Provider: ${selectedProviderObj?.name ?? selectedProvider}\n\nCustomer: ${customer.customerName}\n\nCustomer Number: ${customer.customerNumber}\n\nPackage: ${selectedPackage.name}\n\nAmount: ${formatCurrency(selectedPackage.amount)}`,
       [
         {
           text: 'Cancel',
@@ -337,17 +425,23 @@ export default function TVScreen({
     if (
       !onSubscribe ||
       !customer ||
-      !selectedPackage
+      !selectedPackage ||
+      isSubmittingRef.current ||
+      paymentProcessing
     ) {
       return;
     }
 
+    isSubmittingRef.current = true;
+    setLoadingSubscription(true);
+
     try {
-      setLoadingSubscription(true);
+      const targetCustomerNumber =
+        customer.customerNumber || customerNumber.trim();
 
       const result = await onSubscribe(
         selectedProvider,
-        customerNumber.trim(),
+        targetCustomerNumber,
         selectedPackage.id,
         transactionPin
       );
@@ -357,27 +451,17 @@ export default function TVScreen({
       const isPending =
         result?.pending === true ||
         result?.processing === true ||
-        (
-          result?.success === false &&
-          (
-            status === 'pending' ||
-            status === 'processing'
-          )
-        ) ||
         status === 'pending' ||
         status === 'processing' ||
         result?.httpStatus === 202;
 
       const isCompleted =
         result?.success === true &&
-        (
-          status === 'completed' ||
-          status === 'success' ||
-          status === ''
-        ) &&
+        (status === 'completed' || status === 'success' || status === '') &&
         !isPending;
 
       setTransactionPin('');
+      setShowPin(false);
 
       if (isPending) {
         setPaymentProcessing(true);
@@ -385,20 +469,8 @@ export default function TVScreen({
         Alert.alert(
           'Payment Processing',
           result?.message ||
-            'Your TV subscription payment is being processed. Please do not pay again. Check your transaction history for updates.',
-          [
-            {
-              text: 'OK',
-              onPress: () => {
-                setCustomerNumber('');
-                setCustomer(null);
-                setSelectedPackage(null);
-                setValidated(false);
-              },
-            },
-          ]
+            'Your TV subscription payment is being processed. Please do not pay again. Check your transaction history for updates.'
         );
-
         return;
       }
 
@@ -414,7 +486,6 @@ export default function TVScreen({
             },
           ]
         );
-
         return;
       }
 
@@ -423,20 +494,20 @@ export default function TVScreen({
         result?.message ||
           'Your TV subscription could not be completed. Check your transaction history before trying again.'
       );
-    } catch (error: any) {
-      const statusCode =
-        error?.status ||
-        error?.response?.status;
+    } catch (error: unknown) {
+      const { message, statusCode, code, hasResponse } =
+        extractErrorDetails(error);
 
       const isAmbiguous =
         statusCode === 202 ||
-        error?.code === 'ECONNABORTED' ||
-        error?.code === 'ETIMEDOUT' ||
-        error?.code === 'ECONNRESET' ||
-        error?.code === 'ERR_NETWORK' ||
-        !error?.response;
+        code === 'ECONNABORTED' ||
+        code === 'ETIMEDOUT' ||
+        code === 'ECONNRESET' ||
+        code === 'ERR_NETWORK' ||
+        !hasResponse;
 
       setTransactionPin('');
+      setShowPin(false);
 
       if (isAmbiguous) {
         setPaymentProcessing(true);
@@ -445,447 +516,432 @@ export default function TVScreen({
           'Transaction Status Unknown',
           'We could not confirm the final status of your TV subscription. Please check your transaction history before attempting another payment.'
         );
-
         return;
       }
 
       Alert.alert(
         'Transaction Failed',
-        error?.message ||
-          'Your subscription could not be completed.'
+        message || 'Your subscription could not be completed.'
       );
     } finally {
+      isSubmittingRef.current = false;
       setLoadingSubscription(false);
     }
-  };
-
-  // ============================================================
-  // RESET FORM
-  // ============================================================
-
-  const resetForm = () => {
-    setCustomerNumber('');
-    setTransactionPin('');
-    setCustomer(null);
-    setSelectedPackage(null);
-    setValidated(false);
-    setPaymentProcessing(false);
   };
 
   // ============================================================
   // RENDER
   // ============================================================
 
+  const interactionsLocked =
+    loadingValidation || loadingSubscription || paymentProcessing;
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* HEADER */}
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* HEADER */}
 
-        <View style={styles.header}>
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>
-              TV Subscription
-            </Text>
-
-            <Text style={styles.headerSubtitle}>
-              Renew your favourite TV channels
-            </Text>
-          </View>
-
-          <View style={styles.headerIcon}>
-            <Text style={styles.headerIconText}>
-              TV
-            </Text>
-          </View>
-        </View>
-
-        {/* PROVIDERS */}
-
-        <Text style={styles.sectionTitle}>
-          Select Provider
-        </Text>
-
-        <View style={styles.providerContainer}>
-          {providers.map(provider => {
-            const selected =
-              selectedProvider === provider.id;
-
-            return (
-              <TouchableOpacity
-                key={provider.id}
-                style={[
-                  styles.providerCard,
-                  selected &&
-                    styles.providerCardSelected,
-                ]}
-                onPress={() =>
-                  handleProviderChange(provider.id)
-                }
-                disabled={
-                  loadingSubscription ||
-                  paymentProcessing
-                }
-                activeOpacity={0.8}
-              >
-                <View
-                  style={[
-                    styles.providerLogoContainer,
-                    selected &&
-                      styles.providerLogoContainerSelected,
-                  ]}
-                >
-                  <Image
-                    source={{ uri: provider.logo }}
-                    style={styles.providerLogo}
-                    resizeMode="contain"
-                  />
-                </View>
-
-                <Text
-                  style={[
-                    styles.providerName,
-                    selected &&
-                      styles.providerNameSelected,
-                  ]}
-                >
-                  {provider.name}
-                </Text>
-
-                {selected && (
-                  <View style={styles.selectedIndicator}>
-                    <Text style={styles.selectedIndicatorText}>
-                      ✓
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {/* CUSTOMER DETAILS */}
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>
-            Customer Details
-          </Text>
-
-          <Text style={styles.label}>
-            Smart Card / IUC Number
-          </Text>
-
-          <TextInput
-            style={styles.input}
-            placeholder="Enter Smart Card or IUC number"
-            placeholderTextColor={MUTED}
-            keyboardType="numeric"
-            value={customerNumber}
-            editable={!loadingSubscription}
-            onChangeText={value => {
-              setCustomerNumber(value);
-              setCustomer(null);
-              setValidated(false);
-              setSelectedPackage(null);
-              setTransactionPin('');
-              setPaymentProcessing(false);
-            }}
-          />
-
-          <TouchableOpacity
-            style={styles.validateButton}
-            onPress={handleValidateCustomer}
-            disabled={
-              loadingValidation ||
-              loadingSubscription
-            }
-            activeOpacity={0.8}
-          >
-            {loadingValidation ? (
-              <ActivityIndicator color={WHITE} />
-            ) : (
-              <Text style={styles.validateButtonText}>
-                Validate Customer
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* VERIFIED CUSTOMER */}
-
-        {validated && customer && (
-          <View style={styles.customerCard}>
-            <View style={styles.verifiedIcon}>
-              <Text style={styles.verifiedIconText}>
-                ✓
+          <View style={styles.header}>
+            <View style={styles.headerTextContainer}>
+              <Text style={styles.headerTitle}>TV Subscription</Text>
+              <Text style={styles.headerSubtitle}>
+                Renew your favourite TV channels
               </Text>
             </View>
 
-            <View style={styles.customerDetails}>
-              <Text style={styles.customerLabel}>
-                VERIFIED CUSTOMER
-              </Text>
-
-              <Text style={styles.customerName}>
-                {customer.customerName}
-              </Text>
-
-              <Text style={styles.customerNumber}>
-                {customer.customerNumber}
-              </Text>
+            <View style={styles.headerIcon}>
+              <Text style={styles.headerIconText}>TV</Text>
             </View>
           </View>
-        )}
 
-        {/* PACKAGES */}
+          {/* PROVIDERS */}
 
-        {validated && (
-          <>
-            <Text style={styles.sectionTitle}>
-              Select Package
-            </Text>
+          <Text style={styles.sectionTitle}>Select Provider</Text>
 
-            {filteredPackages.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <View style={styles.emptyIcon}>
-                  <Text style={styles.emptyIconText}>
-                    TV
-                  </Text>
-                </View>
+          <View style={styles.providerContainer}>
+            {providers.map(provider => {
+              const selected = selectedProvider === provider.id;
+              const logoFailed = Boolean(failedLogos[provider.id]);
 
-                <Text style={styles.emptyTitle}>
-                  No Packages Available
-                </Text>
-
-                <Text style={styles.emptyText}>
-                  No packages are currently available
-                  for this provider.
-                </Text>
-              </View>
-            ) : (
-              filteredPackages.map(item => {
-                const selected =
-                  selectedPackage?.id === item.id;
-
-                return (
-                  <TouchableOpacity
-                    key={`${item.provider}-${item.id}`}
+              return (
+                <TouchableOpacity
+                  key={provider.id}
+                  style={[
+                    styles.providerCard,
+                    selected && styles.providerCardSelected,
+                    interactionsLocked &&
+                      !selected &&
+                      styles.providerCardDisabled,
+                  ]}
+                  onPress={() => handleProviderChange(provider.id)}
+                  disabled={interactionsLocked}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select ${provider.name}`}
+                  accessibilityState={{
+                    selected,
+                    disabled: interactionsLocked,
+                  }}
+                >
+                  <View
                     style={[
-                      styles.packageCard,
-                      selected &&
-                        styles.packageCardSelected,
+                      styles.providerLogoContainer,
+                      selected && styles.providerLogoContainerSelected,
                     ]}
-                    onPress={() =>
-                      handleSelectPackage(item)
-                    }
-                    disabled={
-                      loadingSubscription ||
-                      paymentProcessing
-                    }
-                    activeOpacity={0.8}
                   >
-                    <View style={styles.packageInfo}>
-                      <Text style={styles.packageName}>
-                        {item.name}
+                    {logoFailed ? (
+                      <Text style={styles.providerLogoFallback}>
+                        {provider.shortName}
                       </Text>
+                    ) : (
+                      <Image
+                        source={{ uri: provider.logo }}
+                        style={styles.providerLogo}
+                        resizeMode="contain"
+                        onError={() =>
+                          setFailedLogos(prev => ({
+                            ...prev,
+                            [provider.id]: true,
+                          }))
+                        }
+                      />
+                    )}
+                  </View>
 
-                      {!!item.description && (
-                        <Text style={styles.packageDescription}>
-                          {item.description}
-                        </Text>
-                      )}
-
-                      <Text style={styles.packageAmount}>
-                        {formatCurrency(item.amount)}
-                      </Text>
-                    </View>
-
-                    <View
-                      style={[
-                        styles.radio,
-                        selected &&
-                          styles.radioSelected,
-                      ]}
-                    >
-                      {selected && (
-                        <View style={styles.radioInner} />
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-          </>
-        )}
-
-        {/* PAYMENT */}
-
-        {selectedPackage && (
-          <View style={styles.paymentCard}>
-            <Text style={styles.cardTitle}>
-              Payment Summary
-            </Text>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>
-                Provider
-              </Text>
-
-              <Text style={styles.summaryValue}>
-                {
-                  providers.find(
-                    p => p.id === selectedProvider
-                  )?.name
-                }
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>
-                Customer
-              </Text>
-
-              <Text style={styles.summaryValue}>
-                {customer?.customerName}
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>
-                Package
-              </Text>
-
-              <Text style={styles.summaryValue}>
-                {selectedPackage.name}
-              </Text>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>
-                Total Amount
-              </Text>
-
-              <Text style={styles.totalAmount}>
-                {formatCurrency(
-                  selectedPackage.amount
-                )}
-              </Text>
-            </View>
-
-            {paymentProcessing && (
-              <View style={styles.pendingNotice}>
-                <View style={styles.pendingIcon}>
-                  <Text style={styles.pendingIconText}>
-                    !
+                  <Text
+                    style={[
+                      styles.providerName,
+                      selected && styles.providerNameSelected,
+                    ]}
+                  >
+                    {provider.name}
                   </Text>
-                </View>
 
-                <Text style={styles.pendingNoticeText}>
-                  This transaction is processing.
-                  Do not submit another payment.
-                </Text>
-              </View>
-            )}
+                  {selected && (
+                    <View style={styles.selectedIndicator}>
+                      <Text style={styles.selectedIndicatorText}>✓</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-            {/* TRANSACTION PIN */}
+          {/* CUSTOMER DETAILS */}
 
-            <Text style={styles.label}>
-              Transaction PIN
-            </Text>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Customer Details</Text>
 
-            <View style={styles.pinContainer}>
-              <TextInput
-                style={styles.pinInput}
-                placeholder="Enter 4-digit PIN"
-                placeholderTextColor={MUTED}
-                keyboardType="numeric"
-                maxLength={4}
-                secureTextEntry={!showPin}
-                value={transactionPin}
-                editable={
-                  !loadingSubscription &&
-                  !paymentProcessing
-                }
-                onChangeText={value =>
-                  setTransactionPin(
-                    value.replace(/\D/g, '')
-                  )
-                }
-              />
+            <Text style={styles.label}>Smart Card / IUC Number</Text>
 
-              <TouchableOpacity
-                onPress={() => setShowPin(!showPin)}
-                disabled={paymentProcessing}
-                style={styles.showPinButton}
-              >
-                <Text style={styles.showPin}>
-                  {showPin ? 'Hide' : 'Show'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* PAY BUTTON */}
+            <TextInput
+              style={[
+                styles.input,
+                interactionsLocked && styles.inputDisabled,
+              ]}
+              placeholder="Enter Smart Card or IUC number"
+              placeholderTextColor={MUTED}
+              keyboardType="numeric"
+              value={customerNumber}
+              editable={!interactionsLocked}
+              onChangeText={value => {
+                const digitsOnly = value.replace(/\D/g, '');
+                setCustomerNumber(digitsOnly);
+                setCustomer(null);
+                setValidated(false);
+                setSelectedPackage(null);
+                setTransactionPin('');
+                setShowPin(false);
+              }}
+            />
 
             <TouchableOpacity
               style={[
-                styles.payButton,
-                paymentProcessing &&
-                  styles.payButtonDisabled,
+                styles.validateButton,
+                interactionsLocked && styles.validateButtonDisabled,
               ]}
-              onPress={handleSubscribe}
-              disabled={
-                loadingSubscription ||
-                paymentProcessing
-              }
+              onPress={handleValidateCustomer}
+              disabled={interactionsLocked}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Validate Customer"
+              accessibilityState={{ disabled: interactionsLocked }}
             >
-              {loadingSubscription ? (
+              {loadingValidation ? (
                 <ActivityIndicator color={WHITE} />
               ) : (
-                <Text style={styles.payButtonText}>
-                  {paymentProcessing
-                    ? 'Transaction Processing'
-                    : `Pay ${formatCurrency(
-                        selectedPackage.amount
-                      )}`}
+                <Text style={styles.validateButtonText}>
+                  Validate Customer
                 </Text>
               )}
             </TouchableOpacity>
           </View>
-        )}
 
-        {/* SECURITY */}
+          {/* VERIFIED CUSTOMER */}
 
-        <View style={styles.securityNotice}>
-          <Text style={styles.securityIcon}>
-            🔒
-          </Text>
+          {validated && customer && (
+            <View style={styles.customerCard}>
+              <View style={styles.verifiedIcon}>
+                <Text style={styles.verifiedIconText}>✓</Text>
+              </View>
 
-          <Text style={styles.securityText}>
-            Your transaction is protected by
-            ZENIMONIES security.
-          </Text>
-        </View>
+              <View style={styles.customerDetails}>
+                <Text style={styles.customerLabel}>VERIFIED CUSTOMER</Text>
+                <Text style={styles.customerName}>
+                  {customer.customerName}
+                </Text>
+                <Text style={styles.customerNumber}>
+                  {customer.customerNumber}
+                </Text>
+              </View>
+            </View>
+          )}
 
-        {/* BRAND FOOTER */}
+          {/* PACKAGES */}
 
-        <View style={styles.footer}>
-          <View style={styles.footerLogo}>
-            <Text style={styles.footerLogoText}>
-              Z
+          {validated && (
+            <>
+              <Text style={styles.sectionTitle}>Select Package</Text>
+
+              {loadingPackages ? (
+                <View style={styles.emptyCard}>
+                  <ActivityIndicator color={GREEN} />
+                  <Text style={styles.emptyText}>Loading packages...</Text>
+                </View>
+              ) : filteredPackages.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <View style={styles.emptyIcon}>
+                    <Text style={styles.emptyIconText}>TV</Text>
+                  </View>
+
+                  <Text style={styles.emptyTitle}>
+                    No Packages Available
+                  </Text>
+
+                  <Text style={styles.emptyText}>
+                    No packages are currently available for this provider.
+                  </Text>
+                </View>
+              ) : (
+                filteredPackages.map(item => {
+                  const selected = selectedPackage?.id === item.id;
+                  const packageDisabled =
+                    loadingSubscription || paymentProcessing;
+
+                  return (
+                    <TouchableOpacity
+                      key={`${item.provider}-${item.id}`}
+                      style={[
+                        styles.packageCard,
+                        selected && styles.packageCardSelected,
+                        packageDisabled &&
+                          !selected &&
+                          styles.packageCardDisabled,
+                      ]}
+                      onPress={() => handleSelectPackage(item)}
+                      disabled={packageDisabled}
+                      activeOpacity={0.8}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${item.name}, ${formatCurrency(item.amount)}`}
+                      accessibilityState={{
+                        selected,
+                        disabled: packageDisabled,
+                      }}
+                    >
+                      <View style={styles.packageInfo}>
+                        <Text style={styles.packageName}>{item.name}</Text>
+
+                        {!!item.description && (
+                          <Text style={styles.packageDescription}>
+                            {item.description}
+                          </Text>
+                        )}
+
+                        <Text style={styles.packageAmount}>
+                          {formatCurrency(item.amount)}
+                        </Text>
+                      </View>
+
+                      <View
+                        style={[
+                          styles.radio,
+                          selected && styles.radioSelected,
+                        ]}
+                      >
+                        {selected && <View style={styles.radioInner} />}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </>
+          )}
+
+          {/* PAYMENT */}
+
+          {selectedPackage && (
+            <View style={styles.paymentCard}>
+              <Text style={styles.cardTitle}>Payment Summary</Text>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Provider</Text>
+                <Text style={styles.summaryValue}>
+                  {selectedProviderObj?.name ?? selectedProvider}
+                </Text>
+              </View>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Customer</Text>
+                <Text style={styles.summaryValue}>
+                  {customer?.customerName}
+                </Text>
+              </View>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Package</Text>
+                <Text style={styles.summaryValue}>
+                  {selectedPackage.name}
+                </Text>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Total Amount</Text>
+                <Text style={styles.totalAmount}>
+                  {formatCurrency(selectedPackage.amount)}
+                </Text>
+              </View>
+
+              {paymentProcessing && (
+                <View style={styles.pendingBanner}>
+                  <View style={styles.pendingNotice}>
+                    <View style={styles.pendingIcon}>
+                      <Text style={styles.pendingIconText}>!</Text>
+                    </View>
+
+                    <View style={styles.pendingContent}>
+                      <Text style={styles.pendingNoticeText}>
+                        This transaction is processing or awaiting confirmation.
+                        Do not submit another payment until you check your
+                        transaction history.
+                      </Text>
+
+                      <TouchableOpacity
+                        style={styles.resetTransactionButton}
+                        onPress={handleConfirmResetPending}
+                        activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Start New Transaction"
+                      >
+                        <Text style={styles.resetTransactionButtonText}>
+                          Start New Transaction
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              )}
+
+              {/* TRANSACTION PIN */}
+
+              <Text style={styles.label}>Transaction PIN</Text>
+
+              <View
+                style={[
+                  styles.pinContainer,
+                  (loadingSubscription || paymentProcessing) &&
+                    styles.pinContainerDisabled,
+                ]}
+              >
+                <TextInput
+                  style={styles.pinInput}
+                  placeholder="Enter 4-digit PIN"
+                  placeholderTextColor={MUTED}
+                  keyboardType="numeric"
+                  maxLength={4}
+                  secureTextEntry={!showPin}
+                  value={transactionPin}
+                  editable={!loadingSubscription && !paymentProcessing}
+                  onChangeText={value =>
+                    setTransactionPin(value.replace(/\D/g, ''))
+                  }
+                />
+
+                <TouchableOpacity
+                  onPress={() => setShowPin(prev => !prev)}
+                  disabled={loadingSubscription || paymentProcessing}
+                  style={styles.showPinButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPin ? 'Hide transaction PIN' : 'Show transaction PIN'
+                  }
+                >
+                  <Text style={styles.showPin}>
+                    {showPin ? 'Hide' : 'Show'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* PAY BUTTON */}
+
+              <TouchableOpacity
+                style={[
+                  styles.payButton,
+                  (loadingSubscription || paymentProcessing) &&
+                    styles.payButtonDisabled,
+                ]}
+                onPress={handleSubscribe}
+                disabled={loadingSubscription || paymentProcessing}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`Pay ${formatCurrency(selectedPackage.amount)}`}
+                accessibilityState={{
+                  disabled: loadingSubscription || paymentProcessing,
+                }}
+              >
+                {loadingSubscription ? (
+                  <ActivityIndicator color={WHITE} />
+                ) : (
+                  <Text style={styles.payButtonText}>
+                    {paymentProcessing
+                      ? 'Transaction Processing'
+                      : `Pay ${formatCurrency(selectedPackage.amount)}`}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* SECURITY */}
+
+          <View style={styles.securityNotice}>
+            <Text style={styles.securityIcon}>🔒</Text>
+            <Text style={styles.securityText}>
+              Your transaction is protected by ZENIMONIES security.
             </Text>
           </View>
 
-          <Text style={styles.footerText}>
-            ZENIMONIES
-          </Text>
-        </View>
-      </ScrollView>
+          {/* BRAND FOOTER */}
+
+          <View style={styles.footer}>
+            <View style={styles.footerLogo}>
+              <Text style={styles.footerLogoText}>Z</Text>
+            </View>
+
+            <Text style={styles.footerText}>ZENIMONIES</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -898,6 +954,10 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: BACKGROUND,
+  },
+
+  flex: {
+    flex: 1,
   },
 
   container: {
@@ -982,6 +1042,10 @@ const styles = StyleSheet.create({
     backgroundColor: LIGHT_GREEN,
   },
 
+  providerCardDisabled: {
+    opacity: 0.6,
+  },
+
   providerLogoContainer: {
     width: '100%',
     height: 50,
@@ -1001,6 +1065,13 @@ const styles = StyleSheet.create({
   providerLogo: {
     width: '100%',
     height: '100%',
+  },
+
+  providerLogoFallback: {
+    color: DARK_GREEN,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
   },
 
   providerName: {
@@ -1068,6 +1139,11 @@ const styles = StyleSheet.create({
     backgroundColor: WHITE,
   },
 
+  inputDisabled: {
+    backgroundColor: BACKGROUND,
+    color: MUTED,
+  },
+
   validateButton: {
     height: 50,
     borderRadius: 13,
@@ -1075,6 +1151,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 15,
+  },
+
+  validateButtonDisabled: {
+    opacity: 0.6,
   },
 
   validateButtonText: {
@@ -1149,6 +1229,10 @@ const styles = StyleSheet.create({
     borderColor: GREEN,
     borderWidth: 2,
     backgroundColor: LIGHT_GREEN,
+  },
+
+  packageCardDisabled: {
+    opacity: 0.6,
   },
 
   packageInfo: {
@@ -1288,15 +1372,18 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
+  pendingBanner: {
+    marginBottom: 12,
+  },
+
   pendingNotice: {
     backgroundColor: PENDING_BACKGROUND,
     borderRadius: 12,
     padding: 12,
-    marginBottom: 12,
     borderWidth: 1,
     borderColor: BORDER,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
   },
 
   pendingIcon: {
@@ -1307,6 +1394,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 9,
+    marginTop: 2,
   },
 
   pendingIconText: {
@@ -1315,12 +1403,32 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
+  pendingContent: {
+    flex: 1,
+  },
+
   pendingNoticeText: {
     color: DARK_GREEN,
     fontSize: 12,
     lineHeight: 18,
     fontWeight: '600',
-    flex: 1,
+  },
+
+  resetTransactionButton: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: LIGHT_GREEN,
+    borderWidth: 1,
+    borderColor: SUCCESS_BORDER,
+  },
+
+  resetTransactionButtonText: {
+    color: DARK_GREEN,
+    fontSize: 12,
+    fontWeight: '700',
   },
 
   pinContainer: {
@@ -1332,6 +1440,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: WHITE,
+  },
+
+  pinContainerDisabled: {
+    backgroundColor: BACKGROUND,
   },
 
   pinInput: {
