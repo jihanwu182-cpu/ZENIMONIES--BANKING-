@@ -1,633 +1,544 @@
-
 import React from 'react';
 import { Link } from 'react-router-dom';
 
 const GREEN = '#07803F';
+const DARK_GREEN = '#07552F';
 const DARK = '#17251C';
 const MUTED = '#68736B';
 const BORDER = '#E7ECE8';
 const LIGHT = '#F7F9F7';
 
-const services = [
+const companyServices = [
   {
-    icon: '↗',
-    title: 'Transfers',
-    description: 'Convenient transfers to supported banks for everyday payments.',
+    icon: '⌘',
+    title: 'Digital Technology',
+    description:
+      'Digital technology solutions designed to support modern business and customer needs.',
+  },
+  {
+    icon: '⇄',
+    title: 'Digital Payment Services',
+    description:
+      'A convenient digital platform bringing essential payment and account services together.',
   },
   {
     icon: '▤',
-    title: 'Airtime & Data',
-    description: 'Purchase airtime and mobile data through one convenient platform.',
+    title: 'Payment Solutions',
+    description:
+      'Access supported transfers, airtime, data and essential bill payment services.',
   },
   {
-    icon: '▣',
-    title: 'Bill Payments',
-    description: 'Pay supported electricity and television subscription bills.',
+    icon: '⌘',
+    title: 'Software Development',
+    description:
+      'Software development and digital solutions focused on practical business requirements.',
   },
   {
-    icon: '◉',
-    title: 'Personal Payments',
-    description: 'Convenient payment services for individual customers.',
+    icon: '◎',
+    title: 'Customer Integration',
+    description:
+      'Online integration services designed to connect digital experiences and customer needs.',
   },
   {
-    icon: '▥',
-    title: 'Business Payments',
-    description: 'Payment solutions designed for business activities.',
+    icon: '▦',
+    title: 'Business Solutions',
+    description:
+      'Digital services and technology solutions supporting individuals and businesses.',
   },
 ];
 
-const Home: React.FC = () => {
+const About: React.FC = () => {
   return (
-    <div className="zen-home">
+    <div className="zen-about">
       <style>{`
-        * {
-          box-sizing: border-box;
-        }
-
-        html {
-          scroll-behavior: smooth;
-        }
-
-        .zen-home {
+        .zen-about {
           min-height: 100vh;
           background: #fff;
           color: ${DARK};
           font-family: Inter, -apple-system, BlinkMacSystemFont,
             "Segoe UI", Arial, sans-serif;
-          overflow: hidden;
         }
 
-        .zen-container {
+        .zen-about * {
+          box-sizing: border-box;
+        }
+
+        .zen-about-container {
           width: min(1160px, calc(100% - 48px));
           margin: 0 auto;
         }
 
-        a {
-          transition: color .2s ease, background .2s ease,
-            border-color .2s ease, transform .2s ease;
+        .zen-about a {
+          transition: .2s ease;
         }
 
-        /* HEADER */
-
-        .zen-header {
+        .zen-about-header {
           position: sticky;
           top: 0;
-          z-index: 100;
+          z-index: 50;
           background: rgba(255,255,255,.97);
           border-bottom: 1px solid ${BORDER};
-          backdrop-filter: blur(14px);
+          backdrop-filter: blur(12px);
         }
 
-        .zen-nav {
-          height: 76px;
+        .zen-about-nav {
+          min-height: 74px;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 25px;
+          gap: 20px;
         }
 
-        .zen-logo {
+        .zen-about-logo {
           display: inline-flex;
           align-items: center;
           gap: 10px;
           color: ${DARK};
+          font-size: 20px;
+          font-weight: 900;
+          letter-spacing: -.8px;
           text-decoration: none;
-          font-size: 21px;
-          font-weight: 850;
-          letter-spacing: -1px;
-          white-space: nowrap;
         }
 
-        .zen-logo-mark {
+        .zen-about-logo-mark {
           width: 37px;
           height: 37px;
           display: grid;
           place-items: center;
+          border-radius: 10px;
           background: #EDF5EF;
           color: ${GREEN};
-          border-radius: 10px;
           font-size: 21px;
-          font-weight: 900;
         }
 
-        .zen-nav-links {
+        .zen-about-nav-links {
           display: flex;
           align-items: center;
-          gap: 27px;
+          gap: 25px;
         }
 
-        .zen-nav-links a {
-          color: #47534A;
+        .zen-about-nav-links a {
+          color: #4D5950;
           text-decoration: none;
-          font-size: 13px;
-          font-weight: 650;
+          font-size: 12px;
+          font-weight: 700;
         }
 
-        .zen-nav-links a:hover {
+        .zen-about-nav-links a:hover {
           color: ${GREEN};
         }
 
-        .zen-nav-links .zen-nav-contact {
-          padding: 11px 18px;
+        .zen-about-nav-links .zen-about-nav-cta {
+          padding: 11px 17px;
+          color: ${GREEN};
           border: 1px solid ${GREEN};
           border-radius: 7px;
-          color: ${GREEN};
         }
 
-        .zen-nav-links .zen-nav-contact:hover {
-          background: #F3F8F4;
-        }
-
-        .zen-mobile-menu {
-          display: none;
-          position: relative;
-        }
-
-        .zen-mobile-menu summary {
-          list-style: none;
-          cursor: pointer;
-          width: 42px;
-          height: 42px;
-          display: grid;
-          place-items: center;
-          border: 1px solid ${BORDER};
-          border-radius: 9px;
-          color: ${DARK};
-          font-size: 23px;
-        }
-
-        .zen-mobile-menu summary::-webkit-details-marker {
-          display: none;
-        }
-
-        .zen-mobile-menu nav {
-          position: absolute;
-          top: 52px;
-          right: 0;
-          width: 220px;
-          padding: 10px;
-          background: white;
-          border: 1px solid ${BORDER};
-          border-radius: 12px;
-          box-shadow: 0 15px 35px rgba(20,40,25,.12);
-        }
-
-        .zen-mobile-menu nav a {
-          display: block;
-          padding: 13px 12px;
-          color: ${DARK};
-          text-decoration: none;
-          font-size: 13px;
-          font-weight: 650;
-          border-radius: 7px;
-        }
-
-        .zen-mobile-menu nav a:hover {
+        .zen-about-hero {
+          padding: 78px 0;
           background: ${LIGHT};
-          color: ${GREEN};
+          border-bottom: 1px solid ${BORDER};
         }
 
-        /* HERO */
-
-        .zen-hero {
-          padding: 88px 0 92px;
-          background: #fff;
+        .zen-about-hero-inner {
+          max-width: 850px;
+          text-align: center;
+          margin: 0 auto;
         }
 
-        .zen-hero-grid {
-          display: grid;
-          grid-template-columns: 1fr;
-          align-items: center;
-          gap: 0;
-        }
-
-        .zen-hero-content {
-          max-width: 760px;
-        }
-
-        .zen-eyebrow {
-          display: inline-flex;
-          align-items: center;
-          gap: 9px;
+        .zen-about-eyebrow {
           color: ${GREEN};
           font-size: 11px;
           font-weight: 850;
-          letter-spacing: 1.5px;
+          letter-spacing: 1.6px;
           text-transform: uppercase;
         }
 
-        .zen-eyebrow-dot {
-          width: 7px;
-          height: 7px;
-          background: ${GREEN};
-          border-radius: 50%;
-        }
-
-        .zen-hero h1 {
-          max-width: 720px;
-          margin: 22px 0 19px;
+        .zen-about-hero h1 {
+          margin: 19px 0;
           color: ${DARK};
-          font-size: clamp(43px, 6vw, 68px);
-          line-height: 1.08;
-          letter-spacing: -2.8px;
-          font-weight: 850;
+          font-size: clamp(36px, 5vw, 54px);
+          line-height: 1.13;
+          letter-spacing: -2px;
         }
 
-        .zen-hero h1 span {
+        .zen-about-hero h1 span {
           color: ${GREEN};
         }
 
-        .zen-hero-description {
-          max-width: 620px;
-          margin: 0;
+        .zen-about-hero p {
+          max-width: 690px;
+          margin: 0 auto;
           color: ${MUTED};
           font-size: 15px;
-          line-height: 1.85;
+          line-height: 1.9;
         }
 
-        .zen-hero-actions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 12px;
-          margin-top: 29px;
-        }
-
-        .zen-button {
-          min-height: 47px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          padding: 0 19px;
-          border-radius: 7px;
-          font-size: 12px;
-          font-weight: 750;
-          text-decoration: none;
-        }
-
-        .zen-button-primary {
-          background: ${GREEN};
-          color: #fff;
-          border: 1px solid ${GREEN};
-        }
-
-        .zen-button-primary:hover {
-          background: #056B34;
-          transform: translateY(-2px);
-        }
-
-        .zen-button-secondary {
-          background: #fff;
-          color: ${DARK};
-          border: 1px solid ${BORDER};
-        }
-
-        .zen-button-secondary:hover {
-          border-color: ${GREEN};
+        .zen-about-tagline {
+          display: inline-block;
+          margin-top: 24px;
+          padding: 12px 20px;
+          background: #EDF5EF;
+          border: 1px solid #DCEADF;
+          border-radius: 8px;
           color: ${GREEN};
+          font-size: 12px;
+          font-weight: 850;
+          letter-spacing: 1px;
         }
 
-        .zen-hero-note {
-          margin-top: 20px;
-          color: #89938C;
-          font-size: 11px;
+        .zen-about-section {
+          padding: 78px 0;
         }
 
-        /* GENERAL SECTIONS */
-
-        .zen-section {
-          padding: 82px 0;
-          background: #fff;
-        }
-
-        .zen-section-light {
+        .zen-about-light {
           background: ${LIGHT};
         }
 
-        .zen-kicker {
-          color: ${GREEN};
-          font-size: 11px;
-          font-weight: 850;
-          letter-spacing: 1.4px;
-          text-transform: uppercase;
+        .zen-about-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          align-items: center;
+          gap: 55px;
         }
 
-        .zen-section-heading {
-          max-width: 690px;
-          margin: 0 auto 40px;
-          text-align: center;
-        }
-
-        .zen-section-heading h2 {
-          margin: 13px 0;
+        .zen-about-copy h2 {
+          margin: 15px 0;
           color: ${DARK};
-          font-size: clamp(29px, 4vw, 40px);
+          font-size: 36px;
           line-height: 1.2;
           letter-spacing: -1.3px;
         }
 
-        .zen-section-heading p {
+        .zen-about-copy p {
+          color: ${MUTED};
+          font-size: 13px;
+          line-height: 1.95;
+        }
+
+        .zen-about-company-card {
+          padding: 32px;
+          background: #fff;
+          border: 1px solid ${BORDER};
+          border-radius: 15px;
+          box-shadow: 0 12px 35px rgba(20,40,25,.035);
+        }
+
+        .zen-about-company-card h3 {
+          margin: 0 0 20px;
+          font-size: 20px;
+        }
+
+        .zen-about-detail {
+          display: flex;
+          justify-content: space-between;
+          gap: 15px;
+          padding: 13px 0;
+          border-bottom: 1px solid ${BORDER};
+          font-size: 12px;
+        }
+
+        .zen-about-detail:last-child {
+          border-bottom: none;
+        }
+
+        .zen-about-detail span:first-child {
+          color: ${MUTED};
+        }
+
+        .zen-about-detail strong {
+          color: ${DARK};
+          text-align: right;
+        }
+
+        .zen-about-heading {
+          max-width: 700px;
+          margin: 0 auto 38px;
+          text-align: center;
+        }
+
+        .zen-about-heading h2 {
+          margin: 13px 0;
+          font-size: 35px;
+          line-height: 1.2;
+          letter-spacing: -1.1px;
+        }
+
+        .zen-about-heading p {
           margin: 0;
           color: ${MUTED};
-          font-size: 14px;
+          font-size: 13px;
           line-height: 1.85;
         }
 
-        /* ABOUT */
+        .zen-about-services {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 17px;
+        }
 
-        .zen-intro-grid {
+        .zen-about-service {
+          padding: 25px;
+          border: 1px solid ${BORDER};
+          border-radius: 13px;
+          background: #fff;
+          transition: .2s ease;
+        }
+
+        .zen-about-service:hover {
+          transform: translateY(-3px);
+          border-color: #BBD9C2;
+        }
+
+        .zen-about-service-icon {
+          width: 42px;
+          height: 42px;
+          display: grid;
+          place-items: center;
+          margin-bottom: 17px;
+          background: #EDF5EF;
+          border-radius: 10px;
+          color: ${GREEN};
+          font-size: 19px;
+        }
+
+        .zen-about-service h3 {
+          margin: 0 0 9px;
+          font-size: 15px;
+        }
+
+        .zen-about-service p {
+          margin: 0;
+          color: ${MUTED};
+          font-size: 12px;
+          line-height: 1.8;
+        }
+
+        .zen-about-purpose-grid {
           display: grid;
           grid-template-columns: 1fr 1fr;
-          align-items: center;
-          gap: 65px;
+          gap: 20px;
         }
 
-        .zen-intro-copy h2 {
-          margin: 15px 0;
-          color: ${DARK};
-          font-size: 39px;
-          line-height: 1.2;
-          letter-spacing: -1.4px;
-        }
-
-        .zen-intro-copy p {
-          color: ${MUTED};
-          font-size: 14px;
-          line-height: 1.9;
-        }
-
-        .zen-intro-panel {
+        .zen-about-purpose {
           padding: 33px;
           background: white;
           border: 1px solid ${BORDER};
           border-radius: 14px;
         }
 
-        .zen-intro-mark {
-          width: 45px;
-          height: 45px;
-          display: grid;
-          place-items: center;
-          background: #EDF5EF;
+        .zen-about-purpose h3 {
+          margin: 0 0 14px;
           color: ${GREEN};
-          border-radius: 10px;
-          font-size: 22px;
-          font-weight: 900;
-        }
-
-        .zen-intro-panel h3 {
-          margin: 20px 0 10px;
-          font-size: 22px;
-          line-height: 1.35;
-        }
-
-        .zen-intro-panel p {
-          margin: 0;
-          color: ${MUTED};
-          font-size: 13px;
-          line-height: 1.85;
-        }
-
-        /* SERVICES */
-
-        .zen-services-grid {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 17px;
-        }
-
-        .zen-service-card {
-          padding: 25px;
-          background: white;
-          border: 1px solid ${BORDER};
-          border-radius: 12px;
-          transition: .2s ease;
-        }
-
-        .zen-service-card:hover {
-          border-color: #BBD9C2;
-          transform: translateY(-3px);
-          box-shadow: 0 12px 30px rgba(20,50,30,.05);
-        }
-
-        .zen-service-icon {
-          width: 42px;
-          height: 42px;
-          display: grid;
-          place-items: center;
-          margin-bottom: 18px;
-          background: #F0F5F1;
-          color: ${GREEN};
-          border-radius: 9px;
-          font-size: 19px;
-        }
-
-        .zen-service-card h3 {
-          margin: 0 0 9px;
-          font-size: 15px;
-        }
-
-        .zen-service-card p {
-          margin: 0;
-          color: ${MUTED};
           font-size: 12px;
-          line-height: 1.8;
-        }
-
-        /* PERSONAL AND BUSINESS SERVICES */
-
-        .zen-business-grid {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 20px;
-        }
-
-        .zen-business-card {
-          padding: 31px;
-          background: white;
-          border: 1px solid ${BORDER};
-          border-radius: 12px;
-        }
-
-        .zen-business-card small {
-          color: ${GREEN};
-          font-size: 10px;
           font-weight: 850;
-          letter-spacing: 1.2px;
+          letter-spacing: 1.3px;
           text-transform: uppercase;
         }
 
-        .zen-business-card h3 {
-          max-width: 370px;
-          margin: 18px 0 11px;
-          font-size: 25px;
-          line-height: 1.25;
+        .zen-about-purpose p {
+          margin: 0;
+          color: ${DARK};
+          font-size: 17px;
+          font-weight: 650;
+          line-height: 1.75;
         }
 
-        .zen-business-card p {
+        .zen-about-values {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 14px;
+        }
+
+        .zen-about-value {
+          padding: 22px;
+          background: #fff;
+          border: 1px solid ${BORDER};
+          border-radius: 12px;
+        }
+
+        .zen-about-value strong {
+          display: block;
+          margin-bottom: 9px;
+          font-size: 14px;
+        }
+
+        .zen-about-value p {
+          margin: 0;
           color: ${MUTED};
-          font-size: 13px;
+          font-size: 11px;
           line-height: 1.8;
         }
 
-        .zen-business-card a {
-          display: inline-block;
-          margin-top: 12px;
+        .zen-about-contact {
+          padding: 78px 0;
+          background: #fff;
+        }
+
+        .zen-about-contact-grid {
+          display: grid;
+          grid-template-columns: .9fr 1.1fr;
+          gap: 45px;
+          align-items: start;
+        }
+
+        .zen-about-contact-copy h2 {
+          margin: 14px 0;
+          font-size: 36px;
+          line-height: 1.2;
+          letter-spacing: -1px;
+        }
+
+        .zen-about-contact-copy p {
+          color: ${MUTED};
+          font-size: 13px;
+          line-height: 1.9;
+        }
+
+        .zen-about-contact-card {
+          padding: 30px;
+          background: ${LIGHT};
+          border: 1px solid ${BORDER};
+          border-radius: 14px;
+        }
+
+        .zen-about-contact-row {
+          display: flex;
+          align-items: flex-start;
+          gap: 15px;
+          padding: 17px 0;
+          border-bottom: 1px solid ${BORDER};
+        }
+
+        .zen-about-contact-row:last-child {
+          border-bottom: none;
+        }
+
+        .zen-about-contact-icon {
+          flex: 0 0 39px;
+          width: 39px;
+          height: 39px;
+          display: grid;
+          place-items: center;
+          background: #EAF4ED;
           color: ${GREEN};
+          border-radius: 9px;
+          font-size: 17px;
+        }
+
+        .zen-about-contact-row small {
+          display: block;
+          margin-bottom: 6px;
+          color: ${MUTED};
+          font-size: 10px;
+          font-weight: 750;
+          text-transform: uppercase;
+          letter-spacing: .8px;
+        }
+
+        .zen-about-contact-row a,
+        .zen-about-contact-row strong {
+          color: ${DARK};
+          font-size: 13px;
+          line-height: 1.7;
+          font-weight: 750;
+          text-decoration: none;
+          overflow-wrap: anywhere;
+        }
+
+        .zen-about-contact-row a:hover {
+          color: ${GREEN};
+        }
+
+        .zen-about-contact-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          margin-top: 22px;
+        }
+
+        .zen-about-button {
+          min-height: 44px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0 17px;
+          border-radius: 7px;
+          background: ${GREEN};
+          color: #fff;
           font-size: 12px;
           font-weight: 800;
           text-decoration: none;
         }
 
-        /* BUSINESS FEATURES */
-
-        .zen-business-details {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 20px;
-          margin-top: 20px;
+        .zen-about-button:hover {
+          background: ${DARK_GREEN};
         }
 
-        .zen-business-detail {
-          padding: 25px;
-          background: #F7FAF7;
-          border: 1px solid ${BORDER};
-          border-radius: 12px;
+        .zen-about-button-outline {
+          background: #fff;
+          color: ${GREEN};
+          border: 1px solid ${GREEN};
         }
 
-        .zen-business-detail strong {
-          display: block;
-          margin-bottom: 9px;
-          color: ${DARK};
-          font-size: 14px;
+        .zen-about-button-outline:hover {
+          background: #EDF5EF;
         }
 
-        .zen-business-detail p {
-          margin: 0;
-          color: ${MUTED};
-          font-size: 12px;
-          line-height: 1.8;
-        }
-
-        /* SECURITY */
-
-        .zen-security-grid {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 18px;
-        }
-
-        .zen-security-item {
-          padding: 25px;
-          background: white;
-          border: 1px solid ${BORDER};
-          border-radius: 12px;
-        }
-
-        .zen-security-item h3 {
-          margin: 0 0 10px;
-          font-size: 15px;
-        }
-
-        .zen-security-item p {
-          margin: 0;
-          color: ${MUTED};
-          font-size: 12px;
-          line-height: 1.85;
-        }
-
-        /* CONTACT */
-
-        .zen-contact {
-          padding: 60px 0;
-          border-top: 1px solid ${BORDER};
-          border-bottom: 1px solid ${BORDER};
-          background: white;
-        }
-
-        .zen-contact-inner {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 25px;
-        }
-
-        .zen-contact h2 {
-          max-width: 600px;
-          margin: 0 0 10px;
-          font-size: 30px;
-          line-height: 1.25;
-          letter-spacing: -1px;
-        }
-
-        .zen-contact p {
-          margin: 0;
-          color: ${MUTED};
-          font-size: 13px;
-          line-height: 1.8;
-        }
-
-        .zen-contact-actions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 10px;
-        }
-
-        /* FOOTER */
-
-        .zen-footer {
-          padding: 55px 0 30px;
+        .zen-about-footer {
+          padding: 40px 0 28px;
           background: #14251B;
           color: #fff;
         }
 
-        .zen-footer-grid {
-          display: grid;
-          grid-template-columns: 1.5fr 1fr 1fr 1fr;
-          gap: 35px;
-          padding-bottom: 35px;
+        .zen-about-footer-top {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 30px;
+          padding-bottom: 27px;
         }
 
-        .zen-footer .zen-logo {
-          color: white;
+        .zen-about-footer-brand {
+          font-size: 19px;
+          font-weight: 900;
+          letter-spacing: -.6px;
         }
 
-        .zen-footer .zen-logo-mark {
-          background: #234B32;
-          color: #75D99A;
+        .zen-about-footer-brand span {
+          color: #73D495;
         }
 
-        .zen-footer-brand p {
-          max-width: 290px;
+        .zen-about-footer p {
+          max-width: 420px;
           color: #C1CDC4;
-          font-size: 12px;
-          line-height: 1.9;
+          font-size: 11px;
+          line-height: 1.8;
         }
 
-        .zen-footer-column h4 {
-          margin: 0 0 17px;
-          font-size: 12px;
+        .zen-about-footer-links {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 20px;
         }
 
-        .zen-footer-column a {
-          display: block;
-          margin: 11px 0;
+        .zen-about-footer-links a {
           color: #C1CDC4;
           font-size: 11px;
           text-decoration: none;
         }
 
-        .zen-footer-column a:hover {
+        .zen-about-footer-links a:hover {
           color: #fff;
         }
 
-        .zen-footer-bottom {
-          display: block;
-          width: 100%;
+        .zen-about-footer-bottom {
           padding-top: 20px;
           border-top: 1px solid #34483A;
         }
 
-        .zen-footer-legal {
+        .zen-about-footer-legal {
           width: 100%;
           color: #AAB9AE;
           font-size: 11px;
@@ -635,383 +546,280 @@ const Home: React.FC = () => {
           overflow-wrap: anywhere;
         }
 
-        .zen-footer-legal p {
+        .zen-about-footer-legal p {
+          max-width: none;
           margin: 0 0 12px;
+          color: #AAB9AE;
+          font-size: 11px;
+          line-height: 1.8;
         }
 
-        .zen-footer-legal p:last-child {
+        .zen-about-footer-legal p:last-child {
           margin-bottom: 0;
         }
 
-        .zen-footer-legal strong {
+        .zen-about-footer-legal strong {
           color: #D5E0D8;
           font-weight: 750;
         }
 
-        /* TABLET */
-
-        @media (max-width: 900px) {
-          .zen-hero-grid {
+        @media (max-width: 800px) {
+          .zen-about-grid,
+          .zen-about-contact-grid {
             grid-template-columns: 1fr;
-            gap: 0;
+            gap: 28px;
           }
 
-          .zen-hero-content {
-            max-width: 720px;
+          .zen-about-values {
+            grid-template-columns: 1fr 1fr;
           }
 
-          .zen-services-grid {
-            grid-template-columns: repeat(2, 1fr);
+          .zen-about-services {
+            grid-template-columns: 1fr 1fr;
           }
 
-          .zen-footer-grid {
-            grid-template-columns: repeat(2, 1fr);
+          .zen-about-footer-top {
+            flex-direction: column;
           }
         }
 
-        /* MOBILE */
-
-        @media (max-width: 650px) {
-          .zen-container {
+        @media (max-width: 560px) {
+          .zen-about-container {
             width: calc(100% - 36px);
           }
 
-          .zen-nav {
-            height: 67px;
+          .zen-about-nav {
+            min-height: 66px;
           }
 
-          .zen-logo {
-            font-size: 18px;
+          .zen-about-logo {
+            font-size: 17px;
           }
 
-          .zen-logo-mark {
-            width: 34px;
-            height: 34px;
-            font-size: 19px;
+          .zen-about-nav-links {
+            gap: 12px;
           }
 
-          .zen-nav-links {
-            display: none;
-          }
-
-          .zen-mobile-menu {
-            display: block;
-          }
-
-          .zen-hero {
-            padding: 55px 0 58px;
-          }
-
-          .zen-hero-grid {
-            grid-template-columns: 1fr;
-            gap: 0;
-          }
-
-          .zen-eyebrow {
-            font-size: 9px;
-            letter-spacing: 1.1px;
-          }
-
-          .zen-hero h1 {
-            max-width: 440px;
-            margin: 17px 0 14px;
-            font-size: clamp(35px, 9vw, 43px);
-            line-height: 1.12;
-            letter-spacing: -1.7px;
-          }
-
-          .zen-hero-description {
-            font-size: 13px;
-            line-height: 1.75;
-          }
-
-          .zen-hero-actions {
-            gap: 9px;
-            margin-top: 21px;
-          }
-
-          .zen-button {
-            min-height: 43px;
-            padding: 0 14px;
-            font-size: 11px;
-          }
-
-          .zen-hero-note {
-            margin-top: 14px;
+          .zen-about-nav-links a {
             font-size: 10px;
           }
 
-          .zen-section {
-            padding: 60px 0;
+          .zen-about-nav-links a:nth-child(2) {
+            display: none;
           }
 
-          .zen-intro-grid {
-            grid-template-columns: 1fr;
-            gap: 25px;
+          .zen-about-hero {
+            padding: 58px 0;
           }
 
-          .zen-intro-copy h2 {
-            font-size: 30px;
+          .zen-about-hero h1 {
+            font-size: 36px;
+            letter-spacing: -1.4px;
           }
 
-          .zen-intro-copy p {
+          .zen-about-hero p {
             font-size: 13px;
           }
 
-          .zen-intro-panel {
-            padding: 25px;
+          .zen-about-section,
+          .zen-about-contact {
+            padding: 58px 0;
           }
 
-          .zen-section-heading {
-            margin-bottom: 28px;
+          .zen-about-copy h2,
+          .zen-about-contact-copy h2 {
+            font-size: 29px;
           }
 
-          .zen-section-heading h2 {
+          .zen-about-heading h2 {
             font-size: 28px;
           }
 
-          .zen-section-heading p {
-            font-size: 12px;
-          }
-
-          .zen-services-grid {
-            grid-template-columns: 1fr 1fr;
-            gap: 11px;
-          }
-
-          .zen-service-card {
-            padding: 17px;
-          }
-
-          .zen-service-icon {
-            width: 36px;
-            height: 36px;
-            margin-bottom: 13px;
-            font-size: 16px;
-          }
-
-          .zen-service-card h3 {
-            font-size: 13px;
-          }
-
-          .zen-service-card p {
-            font-size: 11px;
-            line-height: 1.65;
-          }
-
-          .zen-business-grid,
-          .zen-business-details,
-          .zen-security-grid {
+          .zen-about-services,
+          .zen-about-purpose-grid {
             grid-template-columns: 1fr;
           }
 
-          .zen-business-card {
+          .zen-about-values {
+            grid-template-columns: 1fr 1fr;
+          }
+
+          .zen-about-company-card,
+          .zen-about-contact-card {
+            padding: 21px;
+          }
+
+          .zen-about-detail {
+            font-size: 10px;
+          }
+
+          .zen-about-purpose {
             padding: 25px;
           }
 
-          .zen-business-card h3 {
-            font-size: 23px;
+          .zen-about-purpose p {
+            font-size: 15px;
           }
 
-          .zen-contact {
-            padding: 42px 0;
-          }
-
-          .zen-contact-inner {
-            align-items: flex-start;
-            flex-direction: column;
-          }
-
-          .zen-contact h2 {
-            font-size: 26px;
-          }
-
-          .zen-footer {
-            padding-top: 43px;
-            padding-bottom: 28px;
-          }
-
-          .zen-footer-grid {
-            grid-template-columns: 1fr 1fr;
-            gap: 28px 18px;
-          }
-
-          .zen-footer-brand {
-            grid-column: 1 / -1;
-          }
-
-          .zen-footer-bottom {
-            padding-top: 20px;
-          }
-
-          .zen-footer-legal {
-            font-size: 11px;
-            line-height: 1.85;
+          .zen-about-footer-links {
+            gap: 14px;
           }
         }
 
-        @media (max-width: 370px) {
-          .zen-container {
-            width: calc(100% - 28px);
-          }
-
-          .zen-hero h1 {
-            font-size: 34px;
-          }
-
-          .zen-services-grid {
+        @media (max-width: 360px) {
+          .zen-about-values {
             grid-template-columns: 1fr;
           }
 
-          .zen-hero-actions {
-            flex-direction: column;
-          }
-
-          .zen-button {
-            width: 100%;
+          .zen-about-nav-links a:nth-child(1) {
+            display: none;
           }
         }
       `}</style>
 
       {/* HEADER */}
 
-      <header className="zen-header">
-        <div className="zen-container zen-nav">
-          <Link to="/" className="zen-logo">
-            <span className="zen-logo-mark">Z</span>
+      <header className="zen-about-header">
+        <div className="zen-about-container zen-about-nav">
+          <Link to="/" className="zen-about-logo">
+            <span className="zen-about-logo-mark">Z</span>
             ZENIMONIES
           </Link>
 
-          <nav className="zen-nav-links">
-            <a href="#home">Home</a>
-            <a href="#personal">Personal</a>
-            <a href="#business">Business</a>
-            <a href="#services">Services</a>
+          <nav className="zen-about-nav-links">
+            <Link to="/">Home</Link>
             <Link to="/about">About Us</Link>
-            <a href="#contact" className="zen-nav-contact">Contact</a>
+            <a href="#company-services">Services</a>
+            <a href="#company-contact" className="zen-about-nav-cta">
+              Contact Us
+            </a>
           </nav>
-
-          <details className="zen-mobile-menu">
-            <summary aria-label="Open navigation menu">☰</summary>
-            <nav>
-              <a href="#home">Home</a>
-              <a href="#personal">Personal Payments</a>
-              <a href="#business">Business Payments</a>
-              <a href="#services">Services</a>
-              <Link to="/about">About Us</Link>
-              <a href="#security">Security</a>
-              <a href="#contact">Contact</a>
-              <Link to="/login">Sign In</Link>
-              <Link to="/register">Create Account</Link>
-            </nav>
-          </details>
         </div>
       </header>
 
       <main>
         {/* HERO */}
 
-        <section className="zen-hero" id="home">
-          <div className="zen-container zen-hero-grid">
-            <div className="zen-hero-content">
-              <div className="zen-eyebrow">
-                <span className="zen-eyebrow-dot" />
-                Your trusted digital payment partner
-              </div>
+        <section className="zen-about-hero">
+          <div className="zen-about-container zen-about-hero-inner">
+            <div className="zen-about-eyebrow">
+              Company Profile
+            </div>
 
-              <h1>
-                Your payments, <span>made simple.</span>
-              </h1>
+            <h1>
+              About <span>ZENIMONIES</span>
+            </h1>
 
-              <p className="zen-hero-description">
-                ZENIMONIES brings essential payment services together
-                in one convenient platform, designed to support
-                individuals and businesses across Nigeria.
-              </p>
+            <p>
+              ZENIMONIES DIGITAL SERVICES LIMITED is a Nigerian
+              technology company focused on digital technology,
+              software development, online integration services
+              and convenient digital payment experiences.
+            </p>
 
-              <div className="zen-hero-actions">
-                <Link to="/register" className="zen-button zen-button-primary">
-                  Get started
-                </Link>
-
-                <a href="#services" className="zen-button zen-button-secondary">
-                  Explore our services
-                </a>
-              </div>
-
-              <p className="zen-hero-note">
-                Payments made simpler for everyday life and business.
-              </p>
+            <div className="zen-about-tagline">
+              ZENIMONIES — YOUR PAYMENT PARTNER
             </div>
           </div>
         </section>
 
-        {/* ABOUT ZENIMONIES */}
+        {/* COMPANY OVERVIEW */}
 
-        <section className="zen-section zen-section-light" id="company">
-          <div className="zen-container zen-intro-grid">
-            <div className="zen-intro-copy">
-              <span className="zen-kicker">About ZENIMONIES</span>
+        <section className="zen-about-section">
+          <div className="zen-about-container zen-about-grid">
+            <div className="zen-about-copy">
+              <div className="zen-about-eyebrow">
+                Who We Are
+              </div>
 
               <h2>
-                Making everyday payments simpler and more convenient.
+                Technology-led solutions for a connected digital future.
               </h2>
 
               <p>
-                ZENIMONIES is a digital payment platform committed to
-                making everyday financial services more accessible,
-                convenient and straightforward for individuals and
-                businesses across Nigeria.
+                ZENIMONIES DIGITAL SERVICES LIMITED is committed
+                to developing practical digital solutions that
+                support modern customer and business requirements.
               </p>
 
               <p>
-                Through one connected platform, customers can access
-                essential payment services, manage account activities
-                and handle everyday financial needs with greater ease.
+                Our work encompasses digital technology,
+                customer online integration services, software
+                development and related technology solutions.
               </p>
 
-              <Link to="/about" className="zen-button zen-button-primary">
-                Learn more about our company
-              </Link>
+              <p>
+                Through the ZENIMONIES platform, we focus on
+                bringing essential payment services and account
+                activities into a convenient digital experience
+                for individuals and businesses across Nigeria.
+              </p>
             </div>
 
-            <div className="zen-intro-panel">
-              <div className="zen-intro-mark">Z</div>
+            <div className="zen-about-company-card">
+              <h3>Corporate Information</h3>
 
-              <h3>
-                ZENIMONIES — Your Payment Partner.
-              </h3>
+              <div className="zen-about-detail">
+                <span>Registered Company</span>
+                <strong>ZENIMONIES DIGITAL SERVICES LIMITED</strong>
+              </div>
 
-              <p>
-                Explore personal and business payment services
-                designed to support everyday transfers, account
-                activities and essential financial needs.
-              </p>
+              <div className="zen-about-detail">
+                <span>Registration Number</span>
+                <strong>RC 9974898</strong>
+              </div>
+
+              <div className="zen-about-detail">
+                <span>Company Type</span>
+                <strong>Private Company Limited by Shares</strong>
+              </div>
+
+              <div className="zen-about-detail">
+                <span>Registration Country</span>
+                <strong>Nigeria</strong>
+              </div>
+
+              <div className="zen-about-detail">
+                <span>Company Status</span>
+                <strong>Active</strong>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* SERVICES */}
+        {/* COMPANY SERVICES */}
 
-        <section className="zen-section" id="services">
-          <div className="zen-container">
-            <div className="zen-section-heading">
-              <span className="zen-kicker">Our services</span>
+        <section
+          className="zen-about-section zen-about-light"
+          id="company-services"
+        >
+          <div className="zen-about-container">
+            <div className="zen-about-heading">
+              <div className="zen-about-eyebrow">
+                What We Do
+              </div>
 
               <h2>
-                Payment solutions for everyday life and business.
+                Our Business and Technology Services
               </h2>
 
               <p>
-                Discover the services available through the
-                ZENIMONIES platform.
+                Our company activities focus on technology,
+                software solutions, online integration and
+                digital payment services.
               </p>
             </div>
 
-            <div className="zen-services-grid">
-              {services.map((service) => (
-                <article className="zen-service-card" key={service.title}>
-                  <div className="zen-service-icon">{service.icon}</div>
+            <div className="zen-about-services">
+              {companyServices.map((service) => (
+                <article
+                  className="zen-about-service"
+                  key={service.title}
+                >
+                  <div className="zen-about-service-icon">
+                    {service.icon}
+                  </div>
+
                   <h3>{service.title}</h3>
                   <p>{service.description}</p>
                 </article>
@@ -1020,254 +828,151 @@ const Home: React.FC = () => {
           </div>
         </section>
 
-        {/* PERSONAL PAYMENTS */}
+        {/* MISSION AND VISION */}
 
-        <section className="zen-section zen-section-light" id="personal">
-          <div className="zen-container">
-            <div className="zen-section-heading">
-              <span className="zen-kicker">Personal payments</span>
+        <section className="zen-about-section">
+          <div className="zen-about-container">
+            <div className="zen-about-heading">
+              <div className="zen-about-eyebrow">
+                Our Direction
+              </div>
 
               <h2>
-                Everyday payments, designed around your needs.
+                Our Mission and Vision
               </h2>
 
               <p>
-                Access essential account and payment services through
-                a convenient digital experience.
+                The principles guiding our approach to digital
+                services and technology development.
               </p>
             </div>
 
-            <div className="zen-business-grid">
-              <article className="zen-business-card">
-                <small>Personal account services</small>
-                <h3>Your everyday financial services, in one place.</h3>
+            <div className="zen-about-purpose-grid">
+              <article className="zen-about-purpose">
+                <h3>Our Mission</h3>
                 <p>
-                  Access your personal account, manage account
-                  activities and review your transaction history.
+                  To develop accessible and practical digital
+                  solutions that simplify everyday payment
+                  activities and support the evolving needs
+                  of individuals and businesses.
                 </p>
-                <Link to="/register">Get started →</Link>
               </article>
 
-              <article className="zen-business-card">
-                <small>Payments and transfers</small>
-                <h3>Manage everyday payments with convenience.</h3>
+              <article className="zen-about-purpose">
+                <h3>Our Vision</h3>
                 <p>
-                  Access supported transfers, airtime, mobile
-                  data and bill payment services.
+                  To build a trusted digital services platform
+                  recognised for convenience, innovation and
+                  meaningful technology-driven experiences.
                 </p>
-                <Link to="/login">Access your account →</Link>
               </article>
             </div>
           </div>
         </section>
 
-        {/* BUSINESS PAYMENTS */}
+        {/* VALUES */}
 
-        <section className="zen-section" id="business">
-          <div className="zen-container">
-            <div className="zen-section-heading">
-              <span className="zen-kicker">Business payments</span>
+        <section className="zen-about-section zen-about-light">
+          <div className="zen-about-container">
+            <div className="zen-about-heading">
+              <div className="zen-about-eyebrow">
+                Our Principles
+              </div>
 
               <h2>
-                Payment solutions that support your business.
+                The Values That Guide Us
               </h2>
 
               <p>
-                A dedicated business experience for account
-                activities, payment services and business operations.
+                We aim to reflect these principles in the
+                services we develop and the experiences
+                we deliver.
               </p>
             </div>
 
-            <div className="zen-business-grid">
-              <article className="zen-business-card">
-                <small>Business accounts</small>
-                <h3>Business services in one connected experience.</h3>
+            <div className="zen-about-values">
+              <div className="zen-about-value">
+                <strong>Innovation</strong>
                 <p>
-                  Access your business account dashboard and available
-                  payment services through the ZENIMONIES platform.
-                </p>
-                <Link to="/register">Explore getting started →</Link>
-              </article>
-
-              <article className="zen-business-card">
-                <small>Additional business services</small>
-                <h3>More convenient services for your business.</h3>
-                <p>
-                  Explore additional payment services designed to support
-                  business account activities and everyday operations.
-                </p>
-                <Link to="/about">Learn about our company →</Link>
-              </article>
-            </div>
-
-            <div className="zen-business-details">
-              <div className="zen-business-detail">
-                <strong>Business verification</strong>
-                <p>
-                  Business accounts follow the applicable verification
-                  journey. Additional documentation may be required
-                  when progressing through verification levels.
+                  Continuously explore useful technology
+                  and better digital solutions.
                 </p>
               </div>
 
-              <div className="zen-business-detail">
-                <strong>Business account access</strong>
+              <div className="zen-about-value">
+                <strong>Convenience</strong>
                 <p>
-                  Business customers can access their account
-                  experience and available services following
-                  registration and the applicable verification
-                  requirements.
+                  Make essential digital services easier
+                  to access and use.
+                </p>
+              </div>
+
+              <div className="zen-about-value">
+                <strong>Responsibility</strong>
+                <p>
+                  Encourage responsible service access
+                  and informed customer decisions.
+                </p>
+              </div>
+
+              <div className="zen-about-value">
+                <strong>Customer Focus</strong>
+                <p>
+                  Develop experiences around practical
+                  customer and business needs.
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* SECURITY */}
+        {/* CONTACT INFORMATION */}
 
-        <section className="zen-section zen-section-light" id="security">
-          <div className="zen-container">
-            <div className="zen-section-heading">
-              <span className="zen-kicker">Security and responsibility</span>
+        <section
+          className="zen-about-contact"
+          id="company-contact"
+        >
+          <div className="zen-about-container zen-about-contact-grid">
+            <div className="zen-about-contact-copy">
+              <div className="zen-about-eyebrow">
+                Contact the Company
+              </div>
 
               <h2>
-                Protecting your account is a priority.
+                We welcome your enquiries.
               </h2>
 
               <p>
-                Account verification, responsible account access
-                and careful transaction review are important parts
-                of the ZENIMONIES experience.
-              </p>
-            </div>
-
-            <div className="zen-security-grid">
-              <article className="zen-security-item">
-                <h3>Account protection</h3>
-                <p>
-                  Keep your account credentials private and use
-                  official ZENIMONIES channels to access your account.
-                </p>
-              </article>
-
-              <article className="zen-security-item">
-                <h3>Identity verification</h3>
-                <p>
-                  Customer verification processes support account
-                  identification and applicable service requirements.
-                </p>
-              </article>
-
-              <article className="zen-security-item">
-                <h3>Transaction awareness</h3>
-                <p>
-                  Review your transaction information and report
-                  activity you do not recognise through the
-                  appropriate support channel.
-                </p>
-              </article>
-            </div>
-          </div>
-        </section>
-
-        {/* CONTACT */}
-
-        <section className="zen-contact" id="contact">
-          <div className="zen-container zen-contact-inner">
-            <div>
-              <span className="zen-kicker">Get started</span>
-
-              <h2>
-                Make ZENIMONIES your payment partner.
-              </h2>
-
-              <p>
-                Explore our company profile or create an account
-                to get started with the ZENIMONIES platform.
-              </p>
-            </div>
-
-            <div className="zen-contact-actions">
-              <Link to="/register" className="zen-button zen-button-primary">
-                Create an account
-              </Link>
-
-              <Link to="/about" className="zen-button zen-button-secondary">
-                About ZENIMONIES
-              </Link>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* FOOTER */}
-
-      <footer className="zen-footer">
-        <div className="zen-container">
-          <div className="zen-footer-grid">
-            <div className="zen-footer-brand">
-              <Link to="/" className="zen-logo">
-                <span className="zen-logo-mark">Z</span>
-                ZENIMONIES
-              </Link>
-
-              <p>
-                Your payment partner, providing convenient payment
-                services for individuals and businesses across Nigeria.
-              </p>
-            </div>
-
-            <div className="zen-footer-column">
-              <h4>Company</h4>
-              <Link to="/">Home</Link>
-              <Link to="/about">About Us</Link>
-              <a href="#services">Our Services</a>
-              <a href="#contact">Get Started</a>
-            </div>
-
-            <div className="zen-footer-column">
-              <h4>Services</h4>
-              <a href="#personal">Personal Payments</a>
-              <a href="#business">Business Payments</a>
-              <a href="#services">Transfers</a>
-              <a href="#services">Airtime and Data</a>
-            </div>
-
-            <div className="zen-footer-column">
-              <h4>Account</h4>
-              <Link to="/login">Sign In</Link>
-              <Link to="/register">Create Account</Link>
-              <a href="#security">Security</a>
-              <Link to="/about">Company Profile</Link>
-            </div>
-          </div>
-
-          {/* LEGAL INFORMATION */}
-
-          <div className="zen-footer-bottom">
-            <div className="zen-footer-legal">
-              <p>
-                © {new Date().getFullYear()} ZENIMONIES DIGITAL SERVICES
-                LIMITED (RC: 9974898). All rights reserved.
+                For company enquiries, customer assistance
+                and information about ZENIMONIES services,
+                please contact our official company support
+                channels.
               </p>
 
               <p>
-                <strong>CAC Registered Address:</strong> No. 8,
-                3Brimoh Bello Street, Benin City, Edo State, Nigeria.
-              </p>
-
-              <p>
-                ZENIMONIES is a financial technology company, not a
-                bank. Payment, wallet, and card services are provided
-                in partnership with licensed financial institutions
-                regulated by the Central Bank of Nigeria (CBN).
+                Our team can be reached through the company
+                telephone number and official support email.
               </p>
             </div>
-          </div>
-        </div>
-      </footer>
-    </div>
-  );
-};
 
-export default Home;
+            <div className="zen-about-contact-card">
+              <div className="zen-about-contact-row">
+                <span className="zen-about-contact-icon">☎</span>
+
+                <div>
+                  <small>Company Telephone</small>
+                  <a href="tel:+2349020258550">
+                    +234 902 025 8550
+                  </a>
+                </div>
+              </div>
+
+              <div className="zen-about-contact-row">
+                <span className="zen-about-contact-icon">✉</span>
+
+                <div>
+                  <small>Official Company Email</small>
+                  <a href="mailto:support@zenimonies.com">
+                    support@zenimonies.com
+                  </a>
+                </div>
