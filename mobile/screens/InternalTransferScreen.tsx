@@ -1,17 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   SafeAreaView,
-  View,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  StatusBar,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
+  View,
 } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
@@ -42,6 +42,22 @@ export type InternalTransferScreenProps = {
   onBack?: () => void;
 };
 
+const normalizeRecipientPhone = (value: string): string => {
+  let digits = value.replace(/\D/g, '');
+
+  if (digits.startsWith('234')) {
+    digits = digits.slice(3);
+    if (digits && !digits.startsWith('0')) {
+      digits = `0${digits}`;
+    }
+  }
+
+  return digits.slice(0, 11);
+};
+
+const isValidNigerianPhone = (value: string): boolean =>
+  /^0[789][01]\d{8}$/.test(value);
+
 export default function InternalTransferScreen({
   onVerifyRecipient,
   onContinue,
@@ -57,14 +73,23 @@ export default function InternalTransferScreen({
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
 
+  const verifyRequestIdRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // ======================================================
   // RECIPIENT PHONE
   // ======================================================
 
   const handlePhoneChange = (value: string) => {
-    const digits = value
-      .replace(/\D/g, '')
-      .slice(0, 11);
+    verifyRequestIdRef.current += 1;
+    const digits = normalizeRecipientPhone(value);
 
     setPhone(digits);
     setRecipient(null);
@@ -76,26 +101,31 @@ export default function InternalTransferScreen({
   // ======================================================
 
   const handleVerify = async () => {
+    if (verifying) return;
+
     setError('');
     setRecipient(null);
 
-    if (!/^\d{11}$/.test(phone)) {
-      setError(
-        'Enter a valid 11-digit phone number.'
-      );
+    if (!isValidNigerianPhone(phone)) {
+      setError('Enter a valid 11-digit Nigerian phone number.');
       return;
     }
+
+    const requestId = ++verifyRequestIdRef.current;
 
     try {
       setVerifying(true);
 
-      const resolved =
-        await onVerifyRecipient(phone);
+      const resolved = await onVerifyRecipient(phone);
 
       if (
-        !resolved?.name ||
-        !resolved?.phone
+        !isMountedRef.current ||
+        requestId !== verifyRequestIdRef.current
       ) {
+        return;
+      }
+
+      if (!resolved?.name || !resolved?.phone) {
         throw new Error(
           'Recipient verification returned incomplete details.'
         );
@@ -103,12 +133,24 @@ export default function InternalTransferScreen({
 
       setRecipient(resolved);
     } catch (err: any) {
+      if (
+        !isMountedRef.current ||
+        requestId !== verifyRequestIdRef.current
+      ) {
+        return;
+      }
+
       setError(
         err?.message ||
           'Unable to verify this recipient. Please check the phone number and try again.'
       );
     } finally {
-      setVerifying(false);
+      if (
+        isMountedRef.current &&
+        requestId === verifyRequestIdRef.current
+      ) {
+        setVerifying(false);
+      }
     }
   };
 
@@ -116,22 +158,15 @@ export default function InternalTransferScreen({
   // AMOUNT
   // ======================================================
 
-  const handleAmountChange = (
-    value: string
-  ) => {
-    let clean = value.replace(
-      /[^0-9.]/g,
-      ''
-    );
+  const handleAmountChange = (value: string) => {
+    let clean = value.replace(/[^0-9.]/g, '');
 
     const dot = clean.indexOf('.');
 
     if (dot >= 0) {
       clean =
         clean.slice(0, dot + 1) +
-        clean
-          .slice(dot + 1)
-          .replace(/\./g, '');
+        clean.slice(dot + 1).replace(/\./g, '');
 
       clean = clean.slice(0, dot + 3);
     }
@@ -141,12 +176,14 @@ export default function InternalTransferScreen({
   };
 
   const numericAmount = Number(amountText);
+  const roundedAmount = Number.isFinite(numericAmount)
+    ? Math.round(numericAmount * 100) / 100
+    : 0;
+
+  const canVerify = isValidNigerianPhone(phone) && !verifying;
 
   const canContinue =
-    !!recipient &&
-    Number.isFinite(numericAmount) &&
-    numericAmount > 0 &&
-    !verifying;
+    !!recipient && roundedAmount > 0 && !verifying;
 
   // ======================================================
   // CONTINUE
@@ -156,25 +193,18 @@ export default function InternalTransferScreen({
     setError('');
 
     if (!recipient) {
-      setError(
-        'Please verify the recipient first.'
-      );
+      setError('Please verify the recipient first.');
       return;
     }
 
-    if (
-      !Number.isFinite(numericAmount) ||
-      numericAmount <= 0
-    ) {
-      setError(
-        'Enter a valid transfer amount.'
-      );
+    if (!Number.isFinite(roundedAmount) || roundedAmount <= 0) {
+      setError('Enter a valid transfer amount.');
       return;
     }
 
     onContinue({
       recipient,
-      amount: numericAmount,
+      amount: roundedAmount,
       narration: narration.trim(),
     });
   };
@@ -185,15 +215,11 @@ export default function InternalTransferScreen({
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle="dark-content" backgroundColor={BG} />
 
       <KeyboardAvoidingView
         style={styles.keyboard}
-        behavior={
-          Platform.OS === 'ios'
-            ? 'padding'
-            : undefined
-        }
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -203,27 +229,22 @@ export default function InternalTransferScreen({
           {/* HEADER */}
 
           <View style={styles.header}>
-            <TouchableOpacity
-              onPress={onBack}
-              style={styles.backButton}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Ionicons
-                name="chevron-back"
-                size={24}
-                color={GREEN}
-              />
-            </TouchableOpacity>
+            {onBack && (
+              <TouchableOpacity
+                onPress={onBack}
+                style={styles.backButton}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Ionicons name="chevron-back" size={24} color={GREEN} />
+              </TouchableOpacity>
+            )}
 
             <View style={styles.headerTextWrap}>
-              <Text style={styles.title}>
-                Send to ZENIMONIES
-              </Text>
+              <Text style={styles.title}>Send to ZENIMONIES</Text>
 
               <Text style={styles.subtitle}>
-                Transfer money instantly to another
-                account.
+                Transfer money instantly to another account.
               </Text>
             </View>
           </View>
@@ -243,7 +264,13 @@ export default function InternalTransferScreen({
                   placeholder="Enter 11-digit phone number"
                   placeholderTextColor="#A2AAA1"
                   keyboardType="phone-pad"
-                  maxLength={11}
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    if (canVerify) {
+                      void handleVerify();
+                    }
+                  }}
+                  maxLength={20}
                   style={styles.phoneInput}
                   editable={!verifying}
                 />
@@ -252,26 +279,18 @@ export default function InternalTransferScreen({
               <TouchableOpacity
                 style={[
                   styles.verifyButton,
-                  (verifying ||
-                    phone.length !== 11) &&
-                    styles.verifyDisabled,
+                  !canVerify && styles.verifyDisabled,
                 ]}
                 onPress={handleVerify}
-                disabled={
-                  verifying ||
-                  phone.length !== 11
-                }
+                disabled={!canVerify}
                 accessibilityRole="button"
+                accessibilityLabel="Verify recipient phone number"
+                accessibilityState={{ disabled: !canVerify }}
               >
                 {verifying ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={WHITE}
-                  />
+                  <ActivityIndicator size="small" color={WHITE} />
                 ) : (
-                  <Text style={styles.verifyText}>
-                    Verify
-                  </Text>
+                  <Text style={styles.verifyText}>Verify</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -288,9 +307,7 @@ export default function InternalTransferScreen({
                   />
                 </View>
 
-                <View
-                  style={styles.verifiedTextWrap}
-                >
+                <View style={styles.verifiedTextWrap}>
                   <Text style={styles.recipientName}>
                     {recipient.name}
                   </Text>
@@ -299,9 +316,7 @@ export default function InternalTransferScreen({
                     {recipient.phone}
                   </Text>
 
-                  <Text
-                    style={styles.verifiedLabel}
-                  >
+                  <Text style={styles.verifiedLabel}>
                     Account verified
                   </Text>
                 </View>
@@ -313,26 +328,17 @@ export default function InternalTransferScreen({
             {recipient && (
               <>
                 <Text
-                  style={[
-                    styles.fieldLabel,
-                    styles.amountLabel,
-                  ]}
+                  style={[styles.fieldLabel, styles.amountLabel]}
                 >
                   Amount
                 </Text>
 
-                <View
-                  style={styles.amountInputWrap}
-                >
-                  <Text style={styles.currency}>
-                    ₦
-                  </Text>
+                <View style={styles.amountInputWrap}>
+                  <Text style={styles.currency}>₦</Text>
 
                   <TextInput
                     value={amountText}
-                    onChangeText={
-                      handleAmountChange
-                    }
+                    onChangeText={handleAmountChange}
                     placeholder="0.00"
                     placeholderTextColor="#A2AAA1"
                     keyboardType="decimal-pad"
@@ -360,15 +366,9 @@ export default function InternalTransferScreen({
 
           {error ? (
             <View style={styles.errorBox}>
-              <Ionicons
-                name="alert-circle"
-                size={18}
-                color="#B42318"
-              />
+              <Ionicons name="alert-circle" size={18} color="#B42318" />
 
-              <Text style={styles.errorText}>
-                {error}
-              </Text>
+              <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
@@ -382,9 +382,8 @@ export default function InternalTransferScreen({
             />
 
             <Text style={styles.noticeText}>
-              Confirm the recipient's name before
-              proceeding. Transfers can only be
-              completed after recipient verification.
+              Confirm the recipient's name before proceeding. Transfers
+              can only be completed after recipient verification.
             </Text>
           </View>
         </ScrollView>
@@ -395,22 +394,17 @@ export default function InternalTransferScreen({
           <TouchableOpacity
             style={[
               styles.continueButton,
-              !canContinue &&
-                styles.continueDisabled,
+              !canContinue && styles.continueDisabled,
             ]}
             onPress={handleContinue}
             disabled={!canContinue}
             accessibilityRole="button"
+            accessibilityLabel="Continue to transfer confirmation"
+            accessibilityState={{ disabled: !canContinue }}
           >
-            <Text style={styles.continueText}>
-              Continue
-            </Text>
+            <Text style={styles.continueText}>Continue</Text>
 
-            <Ionicons
-              name="arrow-forward"
-              size={20}
-              color={WHITE}
-            />
+            <Ionicons name="arrow-forward" size={20} color={WHITE} />
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -585,6 +579,7 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     minHeight: 54,
     paddingHorizontal: 14,
+    marginBottom: 16,
     backgroundColor: WHITE,
   },
 
