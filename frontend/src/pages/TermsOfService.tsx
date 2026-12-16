@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import PublicFooter from '../components/PublicFooter.tsx';
 
 const TermsOfService: React.FC = () => {
   return (
@@ -10,7 +11,8 @@ const TermsOfService: React.FC = () => {
         color: '#172b22',
         fontFamily:
           'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif',
-        paddingBottom: '48px',
+        display: 'flex',
+        flexDirection: 'column',
       }}
     >
       <header
@@ -57,12 +59,13 @@ const TermsOfService: React.FC = () => {
       <main
         style={{
           width: 'min(900px, 92%)',
-          margin: '32px auto 0',
+          margin: '32px auto 48px',
           background: '#ffffff',
           border: '1px solid #e5ebe8',
           borderRadius: '16px',
           padding: '32px',
           lineHeight: 1.7,
+          flex: 1,
         }}
       >
         <h1 style={{ marginTop: 0, color: '#063b2d' }}>Terms of Service</h1>
@@ -78,10 +81,11 @@ const TermsOfService: React.FC = () => {
 
         <h2 style={{ color: '#063b2d', fontSize: '18px' }}>1. Scope of Services</h2>
         <p>
-          Zenimonies provides digital financial management, personal and business wallets, bill
-          payments, and transfer tools. All regulated banking deposits and payment processing
-          activities are powered by our CBN-licensed partner,{' '}
-          <strong>[Partner Bank/Payment Provider Name]</strong>.
+          Zenimonies provides digital financial management software, personal and business
+          workflow tools, and payment initiation interfaces. ZENIMONIES DIGITAL SERVICES LIMITED
+          (RC: 9974898) is a financial technology company and not a licensed bank; all regulated
+          fund custody and payment settlement are executed by Central Bank of Nigeria
+          (CBN)-licensed financial partners.
         </p>
 
         <h2 style={{ color: '#063b2d', fontSize: '18px' }}>2. Account Eligibility &amp; Compliance</h2>
@@ -96,6 +100,8 @@ const TermsOfService: React.FC = () => {
           legal notices, email <strong>support@zenimonies.com</strong>.
         </p>
       </main>
+
+      <PublicFooter />
     </div>
   );
 };
