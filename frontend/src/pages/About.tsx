@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { Link } from 'react-router-dom';
 
@@ -488,7 +487,7 @@ const About: React.FC = () => {
         }
 
         .zen-about-footer {
-          padding: 40px 0 20px;
+          padding: 40px 0 28px;
           background: #14251B;
           color: #fff;
         }
@@ -535,34 +534,33 @@ const About: React.FC = () => {
         }
 
         .zen-about-footer-bottom {
-          padding-top: 18px;
+          padding-top: 20px;
           border-top: 1px solid #34483A;
+        }
+
+        .zen-about-footer-legal {
+          width: 100%;
           color: #AAB9AE;
-          font-size: 10px;
-          line-height: 1.7;
-        }
-
-        .zen-about-legal-notice {
-          margin-top: 22px;
-          padding: 20px;
-          background: #1C3325;
-          border: 1px solid #385443;
-          border-radius: 10px;
-          color: #D5E2D8;
           font-size: 11px;
-          line-height: 1.9;
+          line-height: 1.8;
+          overflow-wrap: anywhere;
         }
 
-        .zen-about-legal-notice strong {
-          display: block;
-          margin-bottom: 8px;
-          color: #FFFFFF;
-          font-size: 12px;
+        .zen-about-footer-legal p {
+          max-width: none;
+          margin: 0 0 12px;
+          color: #AAB9AE;
+          font-size: 11px;
+          line-height: 1.8;
         }
 
-        .zen-about-legal-notice p {
-          margin: 5px 0;
-          color: #D5E2D8;
+        .zen-about-footer-legal p:last-child {
+          margin-bottom: 0;
+        }
+
+        .zen-about-footer-legal strong {
+          color: #D5E0D8;
+          font-weight: 750;
         }
 
         @media (max-width: 800px) {
@@ -665,10 +663,6 @@ const About: React.FC = () => {
 
           .zen-about-footer-links {
             gap: 14px;
-          }
-
-          .zen-about-legal-notice {
-            padding: 16px;
           }
         }
 
@@ -1016,41 +1010,55 @@ const About: React.FC = () => {
         </section>
       </main>
 
-{/* FOOTER */}
+      {/* FOOTER */}
 
-<footer className="zen-about-footer">
-  <div className="zen-about-container">
-    <div className="zen-about-footer-top">
-      <div>
-        <div className="zen-about-footer-brand">
-          ZENI<span>MONIES</span>
+      <footer className="zen-about-footer">
+        <div className="zen-about-container">
+          <div className="zen-about-footer-top">
+            <div>
+              <div className="zen-about-footer-brand">
+                ZENI<span>MONIES</span>
+              </div>
+
+              <p>
+                ZENIMONIES DIGITAL SERVICES LIMITED
+                <br />
+                Digital technology, software development
+                and digital payment services in Nigeria.
+              </p>
+            </div>
+
+            <nav className="zen-about-footer-links">
+              <Link to="/">Home</Link>
+              <Link to="/about">About Us</Link>
+              <Link to="/login">Sign In</Link>
+              <Link to="/register">Create Account</Link>
+              <a href="#company-contact">Contact</a>
+            </nav>
+          </div>
+
+          <div className="zen-about-footer-bottom">
+            <div className="zen-about-footer-legal">
+              <p>
+                © {new Date().getFullYear()} ZENIMONIES DIGITAL SERVICES
+                LIMITED (RC: 9974898). All rights reserved.
+              </p>
+
+              <p>
+                <strong>CAC Registered Address:</strong> No. 8,
+                3Brimoh Bello Street, Benin City, Edo State, Nigeria.
+              </p>
+
+              <p>
+                ZENIMONIES is a financial technology company, not a
+                bank. Payment, wallet, and card services are provided
+                in partnership with licensed financial institutions
+                regulated by the Central Bank of Nigeria (CBN).
+              </p>
+            </div>
+          </div>
         </div>
-
-        <p>
-          ZENIMONIES DIGITAL SERVICES LIMITED
-          <br />
-          Digital technology, software development
-          and digital payment services in Nigeria.
-        </p>
-      </div>
-
-      <nav className="zen-about-footer-links">
-        <Link to="/">Home</Link>
-        <Link to="/about">About Us</Link>
-        <Link to="/login">Sign In</Link>
-        <Link to="/register">Create Account</Link>
-        <a href="#company-contact">Contact</a>
-      </nav>
-    </div>
-
-    <div className="zen-about-footer-bottom">
-      © {new Date().getFullYear()} ZENIMONIES DIGITAL
-      SERVICES LIMITED. All rights reserved.
-      <br />
-      RC 9974898 | Nigeria
-    </div>
-  </div>
-  </footer>
+      </footer>
     </div>
   );
 };
