@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -94,25 +93,25 @@ interface InsuranceScreenProps {
 // API CONFIGURATION
 // ----------------------------------------------------
 
-const API =
-  'https://zenimonies-banking.onrender.com/api';
+const API = 'https://zenimonies-banking.onrender.com/api';
 
-const SERVICE_IDS = {
+const SERVICE_IDS: Record<InsuranceType, string> = {
   motor: 'ui-insure',
   personal: 'personal-accident-insurance',
 };
 
-const formatNaira = (value: number) => {
-  return `₦${Number(value || 0).toLocaleString('en-NG', {
+const GET_TIMEOUT_MS = 25000;
+const PURCHASE_TIMEOUT_MS = 45000;
+
+const formatNaira = (value: number): string => {
+  const safeValue = Number.isFinite(value) ? value : 0;
+  return `₦${safeValue.toLocaleString('en-NG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 };
 
-const getMessage = (
-  data: any,
-  fallback: string
-): string => {
+const getMessage = (data: any, fallback: string): string => {
   return (
     data?.message ||
     data?.error ||
@@ -123,37 +122,17 @@ const getMessage = (
 
 const getArray = (value: any): any[] => {
   if (Array.isArray(value)) return value;
-
-  if (Array.isArray(value?.data)) {
-    return value.data;
-  }
-
-  if (Array.isArray(value?.content)) {
-    return value.content;
-  }
-
-  if (Array.isArray(value?.data?.content)) {
-    return value.data.content;
-  }
-
-  if (Array.isArray(value?.plans)) {
-    return value.plans;
-  }
-
-  if (Array.isArray(value?.data?.plans)) {
-    return value.data.plans;
-  }
-
+  if (Array.isArray(value?.data)) return value.data;
+  if (Array.isArray(value?.content)) return value.content;
+  if (Array.isArray(value?.data?.content)) return value.data.content;
+  if (Array.isArray(value?.plans)) return value.plans;
+  if (Array.isArray(value?.data?.plans)) return value.data.plans;
   return [];
 };
 
-const getField = (
-  object: any,
-  keys: string[]
-): string => {
+const getField = (object: any, keys: string[]): string => {
   for (const key of keys) {
     const value = object?.[key];
-
     if (
       value !== undefined &&
       value !== null &&
@@ -162,7 +141,6 @@ const getField = (
       return String(value);
     }
   }
-
   return '';
 };
 
@@ -177,6 +155,86 @@ const normalizeOptions = (
       name: getField(item, nameKeys),
     }))
     .filter((item) => item.code && item.name);
+};
+
+const fetchWithTimeout = async (
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<{ response: Response; data: any }> => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+
+    const rawText = await response.text();
+    let data: any = {};
+
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = {
+          message: response.ok
+            ? undefined
+            : `Server returned an unexpected response (${response.status}).`,
+        };
+      }
+    }
+
+    return { response, data };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
+// ----------------------------------------------------
+// VALIDATION HELPERS
+// ----------------------------------------------------
+
+const phoneIsValid = (value: string): boolean => {
+  const digits = value.replace(/\D/g, '');
+  return /^\d{10,11}$/.test(digits);
+};
+
+const emailIsValid = (value: string): boolean => {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+};
+
+const yearIsValid = (value: string): boolean => {
+  if (!/^\d{4}$/.test(value.trim())) return false;
+  const year = Number(value.trim());
+  const maxYear = new Date().getFullYear() + 1;
+  return year >= 1950 && year <= maxYear;
+};
+
+const dobIsValid = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+
+  const [yearStr, monthStr, dayStr] = trimmed.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+
+  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return false;
+  }
+
+  return parsed <= new Date();
 };
 
 const initialMotorForm: MotorForm = {
@@ -214,7 +272,6 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   onComplete,
 }) => {
   const { colors, mode } = useTheme();
-
   const isDark = mode === 'dark';
 
   const styles = useMemo(
@@ -248,46 +305,28 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
   const [vehicleColors, setVehicleColors] =
     useState<SelectOption[]>([]);
-
   const [engineCapacities, setEngineCapacities] =
     useState<SelectOption[]>([]);
-
-  const [states, setStates] =
-    useState<SelectOption[]>([]);
-
+  const [states, setStates] = useState<SelectOption[]>([]);
   const [vehicleBrands, setVehicleBrands] =
     useState<SelectOption[]>([]);
-
   const [vehicleModels, setVehicleModels] =
     useState<SelectOption[]>([]);
+  const [lgas, setLgas] = useState<SelectOption[]>([]);
 
-  const [lgas, setLgas] =
-    useState<SelectOption[]>([]);
-
-  const [loadingOptions, setLoadingOptions] =
-    useState(false);
-
-  const [loadingModels, setLoadingModels] =
-    useState(false);
-
-  const [loadingLgas, setLoadingLgas] =
-    useState(false);
+  const [loadingOptions, setLoadingOptions] = useState(false);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [loadingLgas, setLoadingLgas] = useState(false);
 
   // --------------------------------------------------
   // DROPDOWN STATE
   // --------------------------------------------------
 
-  const [pickerVisible, setPickerVisible] =
-    useState(false);
-
-  const [pickerTitle, setPickerTitle] =
-    useState('');
-
-  const [pickerOptions, setPickerOptions] =
-    useState<SelectOption[]>([]);
-
-  const [pickerValue, setPickerValue] =
-    useState('');
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [pickerTitle, setPickerTitle] = useState('');
+  const [pickerOptions, setPickerOptions] = useState<SelectOption[]>([]);
+  const [pickerValue, setPickerValue] = useState('');
+  const [pickerSearch, setPickerSearch] = useState('');
 
   const pickerCallback = useRef<
     ((value: string) => void) | null
@@ -297,30 +336,29 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // TRANSACTION PIN
   // --------------------------------------------------
 
-  const [pinVisible, setPinVisible] =
-    useState(false);
-
-  const [transactionPin, setTransactionPin] =
-    useState('');
-
+  const [pinVisible, setPinVisible] = useState(false);
+  const [transactionPin, setTransactionPin] = useState('');
   const [pinError, setPinError] = useState('');
 
   const pinInputRef = useRef<TextInput>(null);
 
   // --------------------------------------------------
-  // PAYMENT RESULT
+  // PAYMENT RESULT & DUPLICATE LOCK
   // --------------------------------------------------
 
-  const [processingVisible, setProcessingVisible] =
-    useState(false);
-
-  const [resultVisible, setResultVisible] =
-    useState(false);
-
+  const [processingVisible, setProcessingVisible] = useState(false);
+  const [resultVisible, setResultVisible] = useState(false);
   const [paymentResult, setPaymentResult] =
     useState<PaymentResult | null>(null);
+  const [paymentLocked, setPaymentLocked] = useState(false);
 
   const purchaseInProgress = useRef(false);
+
+  // Request-ID refs prevent stale responses from overwriting newer selections
+  const plansRequestId = useRef(0);
+  const optionsRequestId = useRef(0);
+  const modelsRequestId = useRef(0);
+  const lgasRequestId = useRef(0);
 
   // --------------------------------------------------
   // AUTH HEADERS
@@ -349,10 +387,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // FORM UPDATE HELPERS
   // --------------------------------------------------
 
-  const updateMotor = (
-    key: keyof MotorForm,
-    value: string
-  ) => {
+  const updateMotor = (key: keyof MotorForm, value: string) => {
     setMotorForm((previous) => ({
       ...previous,
       [key]: value,
@@ -375,6 +410,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
   const loadPlans = useCallback(
     async (type: InsuranceType) => {
+      const requestId = ++plansRequestId.current;
       setLoadingPlans(true);
       setPlansError('');
       setPlans([]);
@@ -383,7 +419,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       const serviceID = SERVICE_IDS[type];
 
       try {
-        const response = await fetch(
+        const { response, data } = await fetchWithTimeout(
           `${API}/insurance/plans?serviceID=${encodeURIComponent(
             serviceID
           )}`,
@@ -393,17 +429,15 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
               Accept: 'application/json',
               Authorization: `Bearer ${token}`,
             },
-          }
+          },
+          GET_TIMEOUT_MS
         );
 
-        const data = await response.json();
+        if (requestId !== plansRequestId.current) return;
 
         if (!response.ok || data?.success === false) {
           throw new Error(
-            getMessage(
-              data,
-              'Unable to load insurance plans.'
-            )
+            getMessage(data, 'Unable to load insurance plans.')
           );
         }
 
@@ -412,19 +446,13 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         const formattedPlans: InsurancePlan[] = rows
           .map((item: any) => ({
             ...item,
-            variation_code: String(
-              item?.variation_code || ''
-            ),
-            name: String(
-              item?.name || 'Insurance plan'
-            ),
+            variation_code: String(item?.variation_code || ''),
+            name: String(item?.name || 'Insurance plan'),
           }))
           .filter(
             (item: InsurancePlan) =>
               item.variation_code &&
-              Number(
-                item.variation_amount ?? item.amount
-              ) > 0
+              Number(item.variation_amount ?? item.amount) > 0
           );
 
         setPlans(formattedPlans);
@@ -435,12 +463,19 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           );
         }
       } catch (error: any) {
+        if (requestId !== plansRequestId.current) return;
+
+        const isAbort = error?.name === 'AbortError';
         setPlansError(
-          error?.message ||
-            'Unable to load insurance plans. Please try again.'
+          isAbort
+            ? 'Loading insurance plans timed out. Please try again.'
+            : error?.message ||
+                'Unable to load insurance plans. Please try again.'
         );
       } finally {
-        setLoadingPlans(false);
+        if (requestId === plansRequestId.current) {
+          setLoadingPlans(false);
+        }
       }
     },
     [token]
@@ -451,10 +486,11 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // --------------------------------------------------
 
   const loadMotorOptions = useCallback(async () => {
+    const requestId = ++optionsRequestId.current;
     setLoadingOptions(true);
 
     try {
-      const response = await fetch(
+      const { response, data } = await fetchWithTimeout(
         `${API}/insurance/motor/options`,
         {
           method: 'GET',
@@ -462,17 +498,15 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
           },
-        }
+        },
+        GET_TIMEOUT_MS
       );
 
-      const data = await response.json();
+      if (requestId !== optionsRequestId.current) return;
 
       if (!response.ok || data?.success === false) {
         throw new Error(
-          getMessage(
-            data,
-            'Unable to load vehicle options.'
-          )
+          getMessage(data, 'Unable to load vehicle options.')
         );
       }
 
@@ -481,80 +515,49 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       setVehicleColors(
         normalizeOptions(
           root?.colors || [],
-          [
-            'ColourCode',
-            'ColorCode',
-            'code',
-            'id',
-          ],
-          [
-            'ColourName',
-            'ColorName',
-            'name',
-            'label',
-          ]
+          ['ColourCode', 'ColorCode', 'code', 'id'],
+          ['ColourName', 'ColorName', 'name', 'label']
         )
       );
 
       setEngineCapacities(
         normalizeOptions(
           root?.engineCapacities || [],
-          [
-            'CapacityCode',
-            'EngineCapacityCode',
-            'code',
-            'id',
-          ],
-          [
-            'CapacityName',
-            'EngineCapacityName',
-            'name',
-            'label',
-          ]
+          ['CapacityCode', 'EngineCapacityCode', 'code', 'id'],
+          ['CapacityName', 'EngineCapacityName', 'name', 'label']
         )
       );
 
       setStates(
         normalizeOptions(
           root?.states || [],
-          [
-            'StateCode',
-            'code',
-            'id',
-          ],
-          [
-            'StateName',
-            'name',
-            'label',
-          ]
+          ['StateCode', 'code', 'id'],
+          ['StateName', 'name', 'label']
         )
       );
 
       setVehicleBrands(
         normalizeOptions(
           root?.brands || [],
-          [
-            'VehicleMakeCode',
-            'MakeCode',
-            'code',
-            'id',
-          ],
-          [
-            'VehicleMakeName',
-            'MakeName',
-            'name',
-            'label',
-          ]
+          ['VehicleMakeCode', 'MakeCode', 'code', 'id'],
+          ['VehicleMakeName', 'MakeName', 'name', 'label']
         )
       );
     } catch (error: any) {
+      if (requestId !== optionsRequestId.current) return;
+
+      const isAbort = error?.name === 'AbortError';
       Alert.alert(
         'Vehicle options unavailable',
-        error?.message ||
-          'Unable to load vehicle options. Please try again.'
+        isAbort
+          ? 'Loading vehicle options timed out. Please try refreshing.'
+          : error?.message ||
+              'Unable to load vehicle options. Please try again.'
       );
     } finally {
-      setLoadingOptions(false);
+      if (requestId === optionsRequestId.current) {
+        setLoadingOptions(false);
+      }
     }
   }, [token]);
 
@@ -563,6 +566,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // --------------------------------------------------
 
   const loadVehicleModels = async (makeCode: string) => {
+    const requestId = ++modelsRequestId.current;
     setVehicleModels([]);
 
     setMotorForm((previous) => ({
@@ -571,12 +575,15 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       vehicleModel: '',
     }));
 
-    if (!makeCode) return;
+    if (!makeCode) {
+      setLoadingModels(false);
+      return;
+    }
 
     setLoadingModels(true);
 
     try {
-      const response = await fetch(
+      const { response, data } = await fetchWithTimeout(
         `${API}/insurance/motor/models/${encodeURIComponent(
           makeCode
         )}`,
@@ -586,17 +593,15 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
           },
-        }
+        },
+        GET_TIMEOUT_MS
       );
 
-      const data = await response.json();
+      if (requestId !== modelsRequestId.current) return;
 
       if (!response.ok || data?.success === false) {
         throw new Error(
-          getMessage(
-            data,
-            'Unable to load vehicle models.'
-          )
+          getMessage(data, 'Unable to load vehicle models.')
         );
       }
 
@@ -605,28 +610,23 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       setVehicleModels(
         normalizeOptions(
           rows,
-          [
-            'VehicleModelCode',
-            'ModelCode',
-            'code',
-            'id',
-          ],
-          [
-            'VehicleModelName',
-            'ModelName',
-            'name',
-            'label',
-          ]
+          ['VehicleModelCode', 'ModelCode', 'code', 'id'],
+          ['VehicleModelName', 'ModelName', 'name', 'label']
         )
       );
     } catch (error: any) {
+      if (requestId !== modelsRequestId.current) return;
+
       Alert.alert(
         'Models unavailable',
-        error?.message ||
-          'Unable to load vehicle models.'
+        error?.name === 'AbortError'
+          ? 'Loading vehicle models timed out.'
+          : error?.message || 'Unable to load vehicle models.'
       );
     } finally {
-      setLoadingModels(false);
+      if (requestId === modelsRequestId.current) {
+        setLoadingModels(false);
+      }
     }
   };
 
@@ -635,6 +635,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // --------------------------------------------------
 
   const loadStateLgas = async (stateCode: string) => {
+    const requestId = ++lgasRequestId.current;
     setLgas([]);
 
     setMotorForm((previous) => ({
@@ -643,12 +644,15 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       lga: '',
     }));
 
-    if (!stateCode) return;
+    if (!stateCode) {
+      setLoadingLgas(false);
+      return;
+    }
 
     setLoadingLgas(true);
 
     try {
-      const response = await fetch(
+      const { response, data } = await fetchWithTimeout(
         `${API}/insurance/motor/lga/${encodeURIComponent(
           stateCode
         )}`,
@@ -658,10 +662,11 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
           },
-        }
+        },
+        GET_TIMEOUT_MS
       );
 
-      const data = await response.json();
+      if (requestId !== lgasRequestId.current) return;
 
       if (!response.ok || data?.success === false) {
         throw new Error(
@@ -672,43 +677,29 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         );
       }
 
-      let rows: any[] = [];
-
-      if (Array.isArray(data)) {
-        rows = data;
-      } else if (Array.isArray(data?.data)) {
-        rows = data.data;
-      } else if (Array.isArray(data?.data?.content)) {
-        rows = data.data.content;
-      } else if (Array.isArray(data?.content)) {
-        rows = data.content;
-      }
+      const rows = getArray(data?.data ?? data);
 
       setLgas(
         normalizeOptions(
           rows,
-          [
-            'LGACode',
-            'LgaCode',
-            'code',
-            'id',
-          ],
-          [
-            'LGAName',
-            'LgaName',
-            'name',
-            'label',
-          ]
+          ['LGACode', 'LgaCode', 'code', 'id'],
+          ['LGAName', 'LgaName', 'name', 'label']
         )
       );
     } catch (error: any) {
+      if (requestId !== lgasRequestId.current) return;
+
       Alert.alert(
         'LGA list unavailable',
-        error?.message ||
-          'Unable to load local government areas.'
+        error?.name === 'AbortError'
+          ? 'Loading local government areas timed out.'
+          : error?.message ||
+              'Unable to load local government areas.'
       );
     } finally {
-      setLoadingLgas(false);
+      if (requestId === lgasRequestId.current) {
+        setLoadingLgas(false);
+      }
     }
   };
 
@@ -734,6 +725,8 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
     currentValue: string,
     callback: (value: string) => void
   ) => {
+    if (paymentLocked) return;
+
     if (!options.length) {
       Alert.alert(
         'Options unavailable',
@@ -745,6 +738,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
     setPickerTitle(title);
     setPickerOptions(options);
     setPickerValue(currentValue);
+    setPickerSearch('');
     pickerCallback.current = callback;
     setPickerVisible(true);
   };
@@ -758,9 +752,37 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
     options: SelectOption[],
     code: string
   ) => {
-    return (
-      options.find((item) => item.code === code)?.name ||
-      ''
+    return options.find((item) => item.code === code)?.name || '';
+  };
+
+  const filteredPickerOptions = useMemo(() => {
+    const query = pickerSearch.trim().toLowerCase();
+    if (!query) return pickerOptions;
+    return pickerOptions.filter((item) =>
+      item.name.toLowerCase().includes(query)
+    );
+  }, [pickerOptions, pickerSearch]);
+
+  // --------------------------------------------------
+  // RESET LOCKED TRANSACTION
+  // --------------------------------------------------
+
+  const handleConfirmUnlock = () => {
+    Alert.alert(
+      'Start New Transaction',
+      'Only start a new payment if you have verified the status of your previous transaction in your transaction history.',
+      [
+        { text: 'Stay Here', style: 'cancel' },
+        {
+          text: 'Start New',
+          onPress: () => {
+            setPaymentLocked(false);
+            setPaymentResult(null);
+            setTransactionPin('');
+            setPinError('');
+          },
+        },
+      ]
     );
   };
 
@@ -783,40 +805,27 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
     'lga',
   ];
 
-  const motorFieldsValid = requiredMotorFields.every(
+  const motorFieldsComplete = requiredMotorFields.every(
     (key) => String(motorForm[key]).trim().length > 0
   );
 
-  const personalFieldsValid = Object.values(
-    personalForm
-  ).every((value) => String(value).trim().length > 0);
-
-  const phoneIsValid = (value: string) => {
-    const digits = value.replace(/\D/g, '');
-    return /^\d{10,11}$/.test(digits);
-  };
-
-  const emailIsValid = (value: string) => {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-  };
-
-  const currentFormValid =
-    insuranceType === 'motor'
-      ? motorFieldsValid &&
-        phoneIsValid(motorForm.phone) &&
-        emailIsValid(motorForm.email)
-      : personalFieldsValid &&
-        phoneIsValid(personalForm.phone) &&
-        phoneIsValid(personalForm.nextKinPhone);
-
-  const canContinue =
-    !!selectedPlan && currentFormValid;
+  const personalFieldsComplete = Object.values(personalForm).every(
+    (value) => String(value).trim().length > 0
+  );
 
   // --------------------------------------------------
   // OPEN PIN SCREEN
   // --------------------------------------------------
 
   const openPinScreen = () => {
+    if (paymentLocked) {
+      Alert.alert(
+        'Transaction Pending',
+        'Please check your transaction history before submitting another payment.'
+      );
+      return;
+    }
+
     if (!selectedPlan) {
       Alert.alert(
         'Select an insurance plan',
@@ -825,14 +834,72 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       return;
     }
 
-    if (!currentFormValid) {
-      Alert.alert(
-        'Incomplete information',
-        insuranceType === 'motor'
-          ? 'Please complete all motor insurance fields and check your phone number and email address.'
-          : 'Please complete all personal accident insurance fields and check both phone numbers.'
-      );
-      return;
+    if (insuranceType === 'motor') {
+      if (!motorFieldsComplete) {
+        Alert.alert(
+          'Incomplete information',
+          'Please complete all motor insurance fields before continuing.'
+        );
+        return;
+      }
+
+      if (!phoneIsValid(motorForm.phone)) {
+        Alert.alert(
+          'Invalid phone number',
+          'Please enter a valid 10 or 11-digit phone number.'
+        );
+        return;
+      }
+
+      if (!emailIsValid(motorForm.email)) {
+        Alert.alert(
+          'Invalid email address',
+          'Please enter a valid email address.'
+        );
+        return;
+      }
+
+      if (!yearIsValid(motorForm.yearOfMake)) {
+        Alert.alert(
+          'Invalid year of manufacture',
+          `Please enter a valid 4-digit year between 1950 and ${
+            new Date().getFullYear() + 1
+          }.`
+        );
+        return;
+      }
+    } else {
+      if (!personalFieldsComplete) {
+        Alert.alert(
+          'Incomplete information',
+          'Please complete all personal accident insurance fields before continuing.'
+        );
+        return;
+      }
+
+      if (!phoneIsValid(personalForm.phone)) {
+        Alert.alert(
+          'Invalid phone number',
+          'Please enter a valid 10 or 11-digit phone number.'
+        );
+        return;
+      }
+
+      if (!dobIsValid(personalForm.dob)) {
+        Alert.alert(
+          'Invalid date of birth',
+          'Please enter a valid date of birth in YYYY-MM-DD format (e.g. 1995-08-24).'
+        );
+        return;
+      }
+
+      if (!phoneIsValid(personalForm.nextKinPhone)) {
+        Alert.alert(
+          'Invalid next of kin phone',
+          'Please enter a valid 10 or 11-digit phone number for your next of kin.'
+        );
+        return;
+      }
     }
 
     setTransactionPin('');
@@ -845,7 +912,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // --------------------------------------------------
 
   const purchaseInsurance = async () => {
-    if (purchaseInProgress.current) return;
+    if (purchaseInProgress.current || paymentLocked) return;
 
     if (!/^\d{4}$/.test(transactionPin)) {
       setPinError(
@@ -900,31 +967,26 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
             full_name: personalForm.fullName.trim(),
             address: personalForm.address.trim(),
-            dob: personalForm.dob,
+            dob: personalForm.dob.trim(),
 
-            next_kin_name:
-              personalForm.nextKinName.trim(),
-
-            next_kin_phone:
-              personalForm.nextKinPhone.trim(),
-
-            business_occupation:
-              personalForm.occupation.trim(),
+            next_kin_name: personalForm.nextKinName.trim(),
+            next_kin_phone: personalForm.nextKinPhone.trim(),
+            business_occupation: personalForm.occupation.trim(),
           };
 
     try {
-      const response = await fetch(`${API}/insurance`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json();
+      const { response, data } = await fetchWithTimeout(
+        `${API}/insurance`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        },
+        PURCHASE_TIMEOUT_MS
+      );
 
       const rawStatus = String(
-        data?.status ||
-          data?.data?.status ||
-          ''
+        data?.status || data?.data?.status || ''
       ).toLowerCase();
 
       const reference =
@@ -941,61 +1003,62 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         data?.data?.request_id ||
         undefined;
 
+      const isSuccessStatus = [
+        'success',
+        'successful',
+        'completed',
+      ].includes(rawStatus);
+
+      const isPendingStatus = [
+        'pending',
+        'processing',
+        'queued',
+        'initiated',
+      ].includes(rawStatus);
+
+      const isFailedStatus = [
+        'failed',
+        'failure',
+        'rejected',
+        'error',
+      ].includes(rawStatus);
+
       let status: PaymentStatus = 'unknown';
 
-      if (
+      if (data?.success !== false && isSuccessStatus) {
+        status = 'completed';
+      } else if (
         data?.success === true &&
-        [
-          'success',
-          'successful',
-          'completed',
-        ].includes(rawStatus)
+        response.ok &&
+        !rawStatus &&
+        !isPendingStatus &&
+        !isFailedStatus
       ) {
         status = 'completed';
-      } else if (
-        [
-          'success',
-          'successful',
-          'completed',
-        ].includes(rawStatus)
-      ) {
-        status = 'completed';
-      } else if (
-        [
-          'pending',
-          'processing',
-          'queued',
-          'initiated',
-        ].includes(rawStatus) ||
-        response.status === 202
-      ) {
+      } else if (isPendingStatus || response.status === 202) {
         status = 'pending';
       } else if (
-        [
-          'failed',
-          'failure',
-          'rejected',
-        ].includes(rawStatus)
-      ) {
-        status = 'failed';
-      } else if (
-        data?.success === false &&
-        response.status >= 400
+        isFailedStatus ||
+        (response.status >= 400 && response.status < 500) ||
+        (data?.success === false && response.status >= 400)
       ) {
         status = 'failed';
       }
 
-      const message =
-        getMessage(
-          data,
-          status === 'completed'
-            ? 'Your insurance payment was successful.'
-            : status === 'pending'
-            ? 'Your insurance payment is being processed.'
-            : status === 'failed'
-            ? 'Your insurance payment could not be completed.'
-            : 'We could not confirm the payment status. Please check your transaction history.'
-        );
+      if (status === 'pending' || status === 'unknown') {
+        setPaymentLocked(true);
+      }
+
+      const message = getMessage(
+        data,
+        status === 'completed'
+          ? 'Your insurance payment was successful.'
+          : status === 'pending'
+          ? 'Your insurance payment is being processed.'
+          : status === 'failed'
+          ? 'Your insurance payment could not be completed.'
+          : 'We could not confirm the payment status. Please check your transaction history.'
+      );
 
       setPaymentResult({
         status,
@@ -1007,13 +1070,11 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
       setProcessingVisible(false);
       setResultVisible(true);
-
-    } catch (error: any) {
-      // A network interruption does not prove that the
+    } catch {
+      // A network interruption or timeout does not prove that the
       // provider did not receive the purchase request.
-      // Therefore show UNKNOWN instead of asking the
-      // customer to submit another payment immediately.
-
+      // Lock repeat payments and show UNKNOWN instead.
+      setPaymentLocked(true);
       setProcessingVisible(false);
 
       setPaymentResult({
@@ -1024,7 +1085,6 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       });
 
       setResultVisible(true);
-
     } finally {
       setTransactionPin('');
       purchaseInProgress.current = false;
@@ -1036,9 +1096,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
   // --------------------------------------------------
 
   const closeResult = () => {
-    const completed =
-      paymentResult?.status === 'completed';
-
+    const completed = paymentResult?.status === 'completed';
     setResultVisible(false);
 
     if (completed) {
@@ -1077,7 +1135,18 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           placeholderTextColor={colors.textMuted}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
-          style={styles.input}
+          autoCorrect={
+            keyboardType === 'email-address' ||
+            autoCapitalize === 'characters' ||
+            autoCapitalize === 'none'
+              ? false
+              : undefined
+          }
+          editable={!paymentLocked}
+          style={[
+            styles.input,
+            paymentLocked && styles.disabled,
+          ]}
         />
       </View>
     );
@@ -1095,10 +1164,8 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
     disabled = false,
     loading = false
   ) => {
-    const selectedName = getOptionName(
-      options,
-      value
-    );
+    const selectedName = getOptionName(options, value);
+    const isDisabled = disabled || loading || paymentLocked;
 
     return (
       <View style={styles.field}>
@@ -1106,19 +1173,14 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
         <TouchableOpacity
           activeOpacity={0.7}
-          disabled={disabled || loading}
-          onPress={() =>
-            openPicker(
-              label,
-              options,
-              value,
-              onSelect
-            )
-          }
+          disabled={isDisabled}
+          onPress={() => openPicker(label, options, value, onSelect)}
           style={[
             styles.selectButton,
-            (disabled || loading) && styles.disabled,
+            isDisabled && styles.disabled,
           ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Select ${label}`}
         >
           <Text
             style={[
@@ -1132,10 +1194,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           </Text>
 
           {loading ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.primary}
-            />
+            <ActivityIndicator size="small" color={colors.primary} />
           ) : (
             <Text style={styles.selectArrow}>⌄</Text>
           )}
@@ -1159,7 +1218,9 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           'Insured full name',
           motorForm.insuredName,
           (value) => updateMotor('insuredName', value),
-          'Enter insured full name'
+          'Enter insured full name',
+          'default',
+          'words'
         )}
 
         {renderField(
@@ -1190,11 +1251,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         {renderField(
           'Vehicle plate number',
           motorForm.plateNumber,
-          (value) =>
-            updateMotor(
-              'plateNumber',
-              value.toUpperCase()
-            ),
+          (value) => updateMotor('plateNumber', value.toUpperCase()),
           'Enter vehicle plate number',
           'default',
           'characters'
@@ -1204,10 +1261,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           'Chassis number',
           motorForm.chassisNumber,
           (value) =>
-            updateMotor(
-              'chassisNumber',
-              value.toUpperCase()
-            ),
+            updateMotor('chassisNumber', value.toUpperCase()),
           'Enter chassis number',
           'default',
           'characters'
@@ -1217,8 +1271,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           'Engine capacity',
           motorForm.engineCapacity,
           engineCapacities,
-          (value) =>
-            updateMotor('engineCapacity', value),
+          (value) => updateMotor('engineCapacity', value),
           loadingOptions
         )}
 
@@ -1234,8 +1287,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           'Vehicle model',
           motorForm.vehicleModel,
           vehicleModels,
-          (value) =>
-            updateMotor('vehicleModel', value),
+          (value) => updateMotor('vehicleModel', value),
           !motorForm.vehicleMake,
           loadingModels
         )}
@@ -1244,8 +1296,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
           'Vehicle colour',
           motorForm.vehicleColor,
           vehicleColors,
-          (value) =>
-            updateMotor('vehicleColor', value),
+          (value) => updateMotor('vehicleColor', value),
           loadingOptions
         )}
 
@@ -1284,14 +1335,11 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
         <TouchableOpacity
           onPress={loadMotorOptions}
-          disabled={loadingOptions}
+          disabled={loadingOptions || paymentLocked}
           style={styles.refreshButton}
         >
           {loadingOptions ? (
-            <ActivityIndicator
-              color={colors.primary}
-              size="small"
-            />
+            <ActivityIndicator color={colors.primary} size="small" />
           ) : (
             <Text style={styles.refreshText}>
               Refresh vehicle options
@@ -1316,9 +1364,10 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         {renderField(
           'Full name',
           personalForm.fullName,
-          (value) =>
-            updatePersonal('fullName', value),
-          'Enter your full name'
+          (value) => updatePersonal('fullName', value),
+          'Enter your full name',
+          'default',
+          'words'
         )}
 
         {renderField(
@@ -1336,17 +1385,21 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         {renderField(
           'Residential address',
           personalForm.address,
-          (value) =>
-            updatePersonal('address', value),
+          (value) => updatePersonal('address', value),
           'Enter your residential address'
         )}
 
         {renderField(
-          'Date of birth',
+          'Date of birth (YYYY-MM-DD)',
           personalForm.dob,
           (value) =>
-            updatePersonal('dob', value),
-          'YYYY-MM-DD'
+            updatePersonal(
+              'dob',
+              value.replace(/[^\d-]/g, '').slice(0, 10)
+            ),
+          'YYYY-MM-DD (e.g. 1995-08-24)',
+          'numeric',
+          'none'
         )}
 
         <Text style={styles.sectionTitle}>
@@ -1356,9 +1409,10 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         {renderField(
           'Next of kin full name',
           personalForm.nextKinName,
-          (value) =>
-            updatePersonal('nextKinName', value),
-          'Enter next of kin full name'
+          (value) => updatePersonal('nextKinName', value),
+          'Enter next of kin full name',
+          'default',
+          'words'
         )}
 
         {renderField(
@@ -1380,8 +1434,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         {renderField(
           'Occupation',
           personalForm.occupation,
-          (value) =>
-            updatePersonal('occupation', value),
+          (value) => updatePersonal('occupation', value),
           'Enter your occupation'
         )}
       </>
@@ -1400,266 +1453,289 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
       />
 
       <View style={styles.header}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.backButton}
-        >
-          <Text style={styles.backIcon}>‹</Text>
-        </TouchableOpacity>
+        {onBack ? (
+          <TouchableOpacity
+            onPress={onBack}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Text style={styles.backIcon}>‹</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.backButtonPlaceholder} />
+        )}
 
         <View style={styles.headerText}>
           <Text style={styles.brand}>ZENIMONIES</Text>
-
-          <Text style={styles.heading}>
-            Insurance
-          </Text>
-
+          <Text style={styles.heading}>Insurance</Text>
           <Text style={styles.subheading}>
             Protect what matters to you.
           </Text>
         </View>
       </View>
 
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.introCard}>
-          <Text style={styles.introTitle}>
-            Insurance services
-          </Text>
-
-          <Text style={styles.helper}>
-            Choose an insurance product, select your
-            preferred plan and complete the required
-            information to continue.
-          </Text>
-        </View>
-
-        {/* INSURANCE TYPE */}
-
-        <Text style={styles.sectionTitle}>
-          Select insurance type
-        </Text>
-
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setInsuranceType('motor')}
-          style={[
-            styles.typeCard,
-            insuranceType === 'motor' &&
-              styles.selectedCard,
-          ]}
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.content}
         >
-          <View style={styles.typeIcon}>
-            <Text style={styles.typeEmoji}>🚗</Text>
-          </View>
-
-          <View style={styles.typeDetails}>
-            <Text style={styles.cardTitle}>
-              Motor Insurance
+          <View style={styles.introCard}>
+            <Text style={styles.introTitle}>
+              Insurance services
             </Text>
 
             <Text style={styles.helper}>
-              Insurance cover for your vehicle.
+              Choose an insurance product, select your preferred
+              plan and complete the required information to continue.
             </Text>
           </View>
 
-          <Text style={styles.check}>
-            {insuranceType === 'motor' ? '✓' : '○'}
-          </Text>
-        </TouchableOpacity>
+          {paymentLocked && (
+            <View style={styles.pendingWarningCard}>
+              <Text style={styles.pendingWarningText}>
+                A previous insurance payment is still pending or
+                unconfirmed. Please check your transaction history
+                before submitting another payment.
+              </Text>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() =>
-            setInsuranceType('personal')
-          }
-          style={[
-            styles.typeCard,
-            insuranceType === 'personal' &&
-              styles.selectedCard,
-          ]}
-        >
-          <View style={styles.typeIcon}>
-            <Text style={styles.typeEmoji}>🛡️</Text>
-          </View>
+              <TouchableOpacity
+                onPress={handleConfirmUnlock}
+                style={styles.resetLockButton}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.resetLockButtonText}>
+                  Start New Transaction
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
-          <View style={styles.typeDetails}>
-            <Text style={styles.cardTitle}>
-              Personal Accident Insurance
-            </Text>
+          {/* INSURANCE TYPE */}
 
-            <Text style={styles.helper}>
-              Personal accident insurance protection.
-            </Text>
-          </View>
-
-          <Text style={styles.check}>
-            {insuranceType === 'personal' ? '✓' : '○'}
-          </Text>
-        </TouchableOpacity>
-
-        {/* PLANS */}
-
-        <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
-            Available plans
+            Select insurance type
           </Text>
 
           <TouchableOpacity
-            onPress={() => loadPlans(insuranceType)}
-            disabled={loadingPlans}
+            activeOpacity={0.8}
+            disabled={paymentLocked}
+            onPress={() => setInsuranceType('motor')}
+            style={[
+              styles.typeCard,
+              insuranceType === 'motor' && styles.selectedCard,
+              paymentLocked &&
+                insuranceType !== 'motor' &&
+                styles.disabled,
+            ]}
           >
-            <Text style={styles.refreshText}>
-              Refresh
+            <View style={styles.typeIcon}>
+              <Text style={styles.typeEmoji}>🚗</Text>
+            </View>
+
+            <View style={styles.typeDetails}>
+              <Text style={styles.cardTitle}>
+                Motor Insurance
+              </Text>
+              <Text style={styles.helper}>
+                Insurance cover for your vehicle.
+              </Text>
+            </View>
+
+            <Text style={styles.check}>
+              {insuranceType === 'motor' ? '✓' : '○'}
             </Text>
           </TouchableOpacity>
-        </View>
 
-        {loadingPlans ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator
-              size="large"
-              color={colors.primary}
-            />
+          <TouchableOpacity
+            activeOpacity={0.8}
+            disabled={paymentLocked}
+            onPress={() => setInsuranceType('personal')}
+            style={[
+              styles.typeCard,
+              insuranceType === 'personal' && styles.selectedCard,
+              paymentLocked &&
+                insuranceType !== 'personal' &&
+                styles.disabled,
+            ]}
+          >
+            <View style={styles.typeIcon}>
+              <Text style={styles.typeEmoji}>🛡️</Text>
+            </View>
 
-            <Text style={styles.helper}>
-              Loading insurance plans...
+            <View style={styles.typeDetails}>
+              <Text style={styles.cardTitle}>
+                Personal Accident Insurance
+              </Text>
+              <Text style={styles.helper}>
+                Personal accident insurance protection.
+              </Text>
+            </View>
+
+            <Text style={styles.check}>
+              {insuranceType === 'personal' ? '✓' : '○'}
             </Text>
-          </View>
-        ) : plansError ? (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorText}>
-              {plansError}
+          </TouchableOpacity>
+
+          {/* PLANS */}
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>
+              Available plans
             </Text>
 
             <TouchableOpacity
               onPress={() => loadPlans(insuranceType)}
-              style={styles.retryButton}
+              disabled={loadingPlans || paymentLocked}
             >
-              <Text style={styles.retryText}>
-                Try again
-              </Text>
+              <Text style={styles.refreshText}>Refresh</Text>
             </TouchableOpacity>
           </View>
-        ) : (
-          plans.map((item) => {
-            const isSelected =
-              selectedPlan?.variation_code ===
-              item.variation_code;
 
-            const planAmount = Number(
-              item.variation_amount ??
-                item.amount ??
-                0
-            );
+          {loadingPlans ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator
+                size="large"
+                color={colors.primary}
+              />
+              <Text style={styles.helper}>
+                Loading insurance plans...
+              </Text>
+            </View>
+          ) : plansError ? (
+            <View style={styles.errorCard}>
+              <Text style={styles.errorText}>{plansError}</Text>
 
-            return (
               <TouchableOpacity
-                key={item.variation_code}
-                activeOpacity={0.8}
-                onPress={() => setSelectedPlan(item)}
-                style={[
-                  styles.planCard,
-                  isSelected && styles.selectedCard,
-                ]}
+                onPress={() => loadPlans(insuranceType)}
+                style={styles.retryButton}
               >
-                <View style={styles.planDetails}>
-                  <Text style={styles.cardTitle}>
-                    {item.name}
+                <Text style={styles.retryText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            plans.map((item) => {
+              const isSelected =
+                selectedPlan?.variation_code ===
+                item.variation_code;
+
+              const planAmount = Number(
+                item.variation_amount ?? item.amount ?? 0
+              );
+
+              return (
+                <TouchableOpacity
+                  key={item.variation_code}
+                  activeOpacity={0.8}
+                  disabled={paymentLocked}
+                  onPress={() => setSelectedPlan(item)}
+                  style={[
+                    styles.planCard,
+                    isSelected && styles.selectedCard,
+                    paymentLocked && !isSelected && styles.disabled,
+                  ]}
+                >
+                  <View style={styles.planDetails}>
+                    <Text style={styles.cardTitle}>
+                      {item.name}
+                    </Text>
+
+                    <Text style={styles.planPrice}>
+                      {formatNaira(planAmount)}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.check}>
+                    {isSelected ? '✓' : '○'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })
+          )}
+
+          {/* FORM */}
+
+          {!!selectedPlan && (
+            <View style={styles.formSection}>
+              <Text style={styles.sectionTitle}>
+                {insuranceType === 'motor'
+                  ? 'Motor insurance information'
+                  : 'Personal accident information'}
+              </Text>
+
+              {insuranceType === 'motor'
+                ? renderMotorForm()
+                : renderPersonalForm()}
+
+              {/* PAYMENT SUMMARY */}
+
+              <View style={styles.summaryCard}>
+                <Text style={styles.summaryTitle}>
+                  Payment summary
+                </Text>
+
+                <View style={styles.summaryRow}>
+                  <Text style={styles.helper}>
+                    Insurance type
                   </Text>
 
-                  <Text style={styles.planPrice}>
-                    {formatNaira(planAmount)}
+                  <Text style={styles.summaryValue}>
+                    {insuranceType === 'motor'
+                      ? 'Motor Insurance'
+                      : 'Personal Accident'}
                   </Text>
                 </View>
 
-                <Text style={styles.check}>
-                  {isSelected ? '✓' : '○'}
+                <View style={styles.summaryRow}>
+                  <Text style={styles.helper}>
+                    Selected plan
+                  </Text>
+
+                  <Text style={styles.summaryValue}>
+                    {selectedPlan.name}
+                  </Text>
+                </View>
+
+                <View style={styles.summaryDivider} />
+
+                <View style={styles.summaryRow}>
+                  <Text style={styles.totalLabel}>
+                    Total amount
+                  </Text>
+
+                  <Text style={styles.totalAmount}>
+                    {formatNaira(amount)}
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={openPinScreen}
+                disabled={paymentLocked}
+                style={[
+                  styles.primaryButton,
+                  paymentLocked && styles.disabledButton,
+                ]}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {paymentLocked
+                    ? 'Transaction Pending'
+                    : 'Continue to payment'}
                 </Text>
               </TouchableOpacity>
-            );
-          })
-        )}
 
-        {/* FORM */}
-
-        {!!selectedPlan && (
-          <View style={styles.formSection}>
-            <Text style={styles.sectionTitle}>
-              {insuranceType === 'motor'
-                ? 'Motor insurance information'
-                : 'Personal accident information'}
-            </Text>
-
-            {insuranceType === 'motor'
-              ? renderMotorForm()
-              : renderPersonalForm()}
-
-            {/* PAYMENT SUMMARY */}
-
-            <View style={styles.summaryCard}>
-              <Text style={styles.summaryTitle}>
-                Payment summary
+              <Text style={styles.securityNote}>
+                Your transaction will be processed securely.
               </Text>
-
-              <View style={styles.summaryRow}>
-                <Text style={styles.helper}>
-                  Insurance type
-                </Text>
-
-                <Text style={styles.summaryValue}>
-                  {insuranceType === 'motor'
-                    ? 'Motor Insurance'
-                    : 'Personal Accident'}
-                </Text>
-              </View>
-
-              <View style={styles.summaryRow}>
-                <Text style={styles.helper}>
-                  Selected plan
-                </Text>
-
-                <Text style={styles.summaryValue}>
-                  {selectedPlan.name}
-                </Text>
-              </View>
-
-              <View style={styles.summaryDivider} />
-
-              <View style={styles.summaryRow}>
-                <Text style={styles.totalLabel}>
-                  Total amount
-                </Text>
-
-                <Text style={styles.totalAmount}>
-                  {formatNaira(amount)}
-                </Text>
-              </View>
             </View>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={openPinScreen}
-              disabled={!canContinue}
-              style={[
-                styles.primaryButton,
-                !canContinue && styles.disabledButton,
-              ]}
-            >
-              <Text style={styles.primaryButtonText}>
-                Continue to payment
-              </Text>
-            </TouchableOpacity>
-
-            <Text style={styles.securityNote}>
-              Your transaction will be processed securely.
-            </Text>
-          </View>
-        )}
-      </ScrollView>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* ------------------------------------------------
           DROPDOWN MODAL
@@ -1669,11 +1745,12 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         visible={pickerVisible}
         transparent
         animationType="slide"
-        onRequestClose={() =>
-          setPickerVisible(false)
-        }
+        onRequestClose={() => setPickerVisible(false)}
       >
-        <View style={styles.pickerOverlay}>
+        <KeyboardAvoidingView
+          style={styles.pickerOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <View style={styles.pickerModal}>
             <View style={styles.pickerHeader}>
               <Text style={styles.pickerTitle}>
@@ -1681,46 +1758,55 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
               </Text>
 
               <TouchableOpacity
-                onPress={() =>
-                  setPickerVisible(false)
-                }
+                onPress={() => setPickerVisible(false)}
               >
-                <Text style={styles.closeText}>
-                  ✕
-                </Text>
+                <Text style={styles.closeText}>✕</Text>
               </TouchableOpacity>
             </View>
+
+            {pickerOptions.length > 6 && (
+              <TextInput
+                value={pickerSearch}
+                onChangeText={setPickerSearch}
+                placeholder={`Search ${pickerTitle.toLowerCase()}...`}
+                placeholderTextColor={colors.textMuted}
+                autoCorrect={false}
+                style={styles.pickerSearchInput}
+              />
+            )}
 
             <ScrollView
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              {pickerOptions.map((item) => (
-                <TouchableOpacity
-                  key={item.code}
-                  onPress={() =>
-                    choosePickerOption(item.code)
-                  }
-                  style={[
-                    styles.pickerOption,
-                    pickerValue === item.code &&
-                      styles.pickerOptionActive,
-                  ]}
-                >
-                  <Text style={styles.pickerOptionText}>
-                    {item.name}
-                  </Text>
-
-                  {pickerValue === item.code && (
-                    <Text style={styles.check}>
-                      ✓
+              {filteredPickerOptions.length === 0 ? (
+                <Text style={styles.emptySearchText}>
+                  No matching options found.
+                </Text>
+              ) : (
+                filteredPickerOptions.map((item) => (
+                  <TouchableOpacity
+                    key={item.code}
+                    onPress={() => choosePickerOption(item.code)}
+                    style={[
+                      styles.pickerOption,
+                      pickerValue === item.code &&
+                        styles.pickerOptionActive,
+                    ]}
+                  >
+                    <Text style={styles.pickerOptionText}>
+                      {item.name}
                     </Text>
-                  )}
-                </TouchableOpacity>
-              ))}
+
+                    {pickerValue === item.code && (
+                      <Text style={styles.check}>✓</Text>
+                    )}
+                  </TouchableOpacity>
+                ))
+              )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ------------------------------------------------
@@ -1731,9 +1817,10 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         visible={pinVisible}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() =>
-          setPinVisible(false)
-        }
+        onShow={() => {
+          setTimeout(() => pinInputRef.current?.focus(), 100);
+        }}
+        onRequestClose={() => setPinVisible(false)}
       >
         <SafeAreaView style={styles.modalScreen}>
           <View style={styles.modalHeader}>
@@ -1753,15 +1840,9 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
           <KeyboardAvoidingView
             style={styles.pinContent}
-            behavior={
-              Platform.OS === 'ios'
-                ? 'padding'
-                : undefined
-            }
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <Text style={styles.brand}>
-              ZENIMONIES
-            </Text>
+            <Text style={styles.brand}>ZENIMONIES</Text>
 
             <Text style={styles.pinHeading}>
               Enter your transaction PIN
@@ -1774,9 +1855,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             <TouchableOpacity
               activeOpacity={1}
               style={styles.pinBoxes}
-              onPress={() =>
-                pinInputRef.current?.focus()
-              }
+              onPress={() => pinInputRef.current?.focus()}
             >
               {[0, 1, 2, 3].map((index) => (
                 <View
@@ -1788,9 +1867,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
                   ]}
                 >
                   <Text style={styles.pinDot}>
-                    {transactionPin.length > index
-                      ? '•'
-                      : ''}
+                    {transactionPin.length > index ? '•' : ''}
                   </Text>
                 </View>
               ))}
@@ -1800,11 +1877,8 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
                 value={transactionPin}
                 onChangeText={(value) => {
                   setTransactionPin(
-                    value
-                      .replace(/\D/g, '')
-                      .slice(0, 4)
+                    value.replace(/\D/g, '').slice(0, 4)
                   );
-
                   setPinError('');
                 }}
                 keyboardType="number-pad"
@@ -1818,16 +1892,11 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             </TouchableOpacity>
 
             {!!pinError && (
-              <Text style={styles.errorText}>
-                {pinError}
-              </Text>
+              <Text style={styles.errorText}>{pinError}</Text>
             )}
 
             <View style={styles.pinAmountCard}>
-              <Text style={styles.helper}>
-                Amount to pay
-              </Text>
-
+              <Text style={styles.helper}>Amount to pay</Text>
               <Text style={styles.pinAmount}>
                 {formatNaira(amount)}
               </Text>
@@ -1839,6 +1908,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
               disabled={transactionPin.length !== 4}
               style={[
                 styles.primaryButton,
+                styles.fullWidthButton,
                 transactionPin.length !== 4 &&
                   styles.disabledButton,
               ]}
@@ -1863,6 +1933,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         visible={processingVisible}
         animationType="fade"
         presentationStyle="fullScreen"
+        onRequestClose={() => {}}
       >
         <SafeAreaView style={styles.processingScreen}>
           <ActivityIndicator
@@ -1870,9 +1941,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             color={colors.primary}
           />
 
-          <Text style={styles.brand}>
-            ZENIMONIES
-          </Text>
+          <Text style={styles.brand}>ZENIMONIES</Text>
 
           <Text style={styles.pinHeading}>
             Processing payment
@@ -1893,9 +1962,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
         visible={resultVisible}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() =>
-          setResultVisible(false)
-        }
+        onRequestClose={closeResult}
       >
         <SafeAreaView style={styles.modalScreen}>
           <View style={styles.modalHeader}>
@@ -1912,18 +1979,28 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             contentContainerStyle={styles.resultContent}
             showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.brand}>
-              ZENIMONIES
-            </Text>
+            <Text style={styles.brand}>ZENIMONIES</Text>
 
             <View
               style={[
                 styles.resultIcon,
                 paymentResult?.status === 'failed' &&
                   styles.failedResultIcon,
+                (paymentResult?.status === 'pending' ||
+                  paymentResult?.status === 'unknown') &&
+                  styles.warningResultIcon,
               ]}
             >
-              <Text style={styles.resultIconText}>
+              <Text
+                style={[
+                  styles.resultIconText,
+                  paymentResult?.status === 'failed' &&
+                    styles.failedResultIconText,
+                  (paymentResult?.status === 'pending' ||
+                    paymentResult?.status === 'unknown') &&
+                    styles.warningResultIconText,
+                ]}
+              >
                 {paymentResult?.status === 'completed'
                   ? '✓'
                   : paymentResult?.status === 'failed'
@@ -1948,14 +2025,10 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
             {paymentResult?.amount !== undefined && (
               <View style={styles.resultInfoCard}>
-                <Text style={styles.helper}>
-                  Amount
-                </Text>
+                <Text style={styles.helper}>Amount</Text>
 
                 <Text style={styles.resultAmount}>
-                  {formatNaira(
-                    paymentResult.amount
-                  )}
+                  {formatNaira(paymentResult.amount)}
                 </Text>
               </View>
             )}
@@ -1966,10 +2039,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
                   Transaction reference
                 </Text>
 
-                <Text
-                  selectable
-                  style={styles.referenceText}
-                >
+                <Text selectable style={styles.referenceText}>
                   {paymentResult.reference}
                 </Text>
               </View>
@@ -1977,14 +2047,9 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
             {!!paymentResult?.requestId && (
               <View style={styles.resultInfoCard}>
-                <Text style={styles.helper}>
-                  Request ID
-                </Text>
+                <Text style={styles.helper}>Request ID</Text>
 
-                <Text
-                  selectable
-                  style={styles.referenceText}
-                >
+                <Text selectable style={styles.referenceText}>
                   {paymentResult.requestId}
                 </Text>
               </View>
@@ -1993,10 +2058,10 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             {paymentResult?.status === 'pending' && (
               <View style={styles.noticeCard}>
                 <Text style={styles.noticeText}>
-                  Your payment is still being processed.
-                  Please check your transaction history
-                  for updates. Do not submit another
-                  payment while this transaction is pending.
+                  Your payment is still being processed. Please
+                  check your transaction history for updates. Do
+                  not submit another payment while this
+                  transaction is pending.
                 </Text>
               </View>
             )}
@@ -2004,9 +2069,9 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             {paymentResult?.status === 'unknown' && (
               <View style={styles.noticeCard}>
                 <Text style={styles.noticeText}>
-                  We could not confirm the payment status.
-                  Check your transaction history before
-                  attempting another payment.
+                  We could not confirm the payment status. Check
+                  your transaction history before attempting
+                  another payment.
                 </Text>
               </View>
             )}
@@ -2014,7 +2079,7 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={closeResult}
-              style={styles.primaryButton}
+              style={[styles.primaryButton, styles.fullWidthButton]}
             >
               <Text style={styles.primaryButtonText}>
                 {paymentResult?.status === 'completed'
@@ -2033,14 +2098,15 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 // STYLES
 // ----------------------------------------------------
 
-const createStyles = (
-  c: any,
-  dark: boolean
-) =>
+const createStyles = (c: any, dark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: c.background,
+    },
+
+    flex: {
+      flex: 1,
     },
 
     header: {
@@ -2058,6 +2124,10 @@ const createStyles = (
       backgroundColor: c.surface,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+
+    backButtonPlaceholder: {
+      width: 0,
     },
 
     backIcon: {
@@ -2118,6 +2188,37 @@ const createStyles = (
       color: c.textMuted,
     },
 
+    pendingWarningCard: {
+      backgroundColor: dark ? '#3B3320' : '#FFF7E5',
+      borderRadius: 14,
+      padding: 15,
+      marginBottom: 16,
+      borderWidth: 1,
+      borderColor: dark ? '#5C4D2A' : '#F3DC9C',
+    },
+
+    pendingWarningText: {
+      color: dark ? '#F2D99A' : '#765817',
+      fontSize: 13,
+      lineHeight: 20,
+      fontWeight: '600',
+    },
+
+    resetLockButton: {
+      alignSelf: 'flex-start',
+      marginTop: 10,
+      paddingVertical: 8,
+      paddingHorizontal: 13,
+      borderRadius: 9,
+      backgroundColor: c.primary,
+    },
+
+    resetLockButtonText: {
+      color: c.white || '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '800',
+    },
+
     sectionTitle: {
       fontSize: 16,
       fontWeight: '900',
@@ -2158,18 +2259,14 @@ const createStyles = (
     selectedCard: {
       borderColor: c.primary,
       borderWidth: 1.7,
-      backgroundColor: dark
-        ? '#173729'
-        : '#F0F8F2',
+      backgroundColor: dark ? '#173729' : '#F0F8F2',
     },
 
     typeIcon: {
       width: 44,
       height: 44,
       borderRadius: 13,
-      backgroundColor: dark
-        ? '#203D30'
-        : '#EAF5EE',
+      backgroundColor: dark ? '#203D30' : '#EAF5EE',
       alignItems: 'center',
       justifyContent: 'center',
       marginRight: 12,
@@ -2374,6 +2471,10 @@ const createStyles = (
       marginTop: 20,
     },
 
+    fullWidthButton: {
+      width: '100%',
+    },
+
     primaryButtonText: {
       fontSize: 15,
       fontWeight: '900',
@@ -2430,6 +2531,25 @@ const createStyles = (
       padding: 5,
     },
 
+    pickerSearchInput: {
+      height: 44,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      backgroundColor: c.surface,
+      color: c.text,
+      fontSize: 14,
+      marginBottom: 10,
+    },
+
+    emptySearchText: {
+      textAlign: 'center',
+      color: c.textMuted,
+      fontSize: 14,
+      paddingVertical: 20,
+    },
+
     pickerOption: {
       minHeight: 48,
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -2441,14 +2561,13 @@ const createStyles = (
     },
 
     pickerOptionActive: {
-      backgroundColor: dark
-        ? '#173729'
-        : '#EAF5EE',
+      backgroundColor: dark ? '#173729' : '#EAF5EE',
     },
 
     pickerOptionText: {
       fontSize: 14,
       color: c.text,
+      flex: 1,
     },
 
     // PIN modal
@@ -2532,9 +2651,7 @@ const createStyles = (
     },
 
     hiddenPinInput: {
-      position: 'absolute',
-      width: 1,
-      height: 1,
+      ...StyleSheet.absoluteFillObject,
       opacity: 0,
     },
 
@@ -2589,9 +2706,7 @@ const createStyles = (
       width: 82,
       height: 82,
       borderRadius: 41,
-      backgroundColor: dark
-        ? '#173729'
-        : '#EAF5EE',
+      backgroundColor: dark ? '#173729' : '#EAF5EE',
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: 28,
@@ -2599,15 +2714,25 @@ const createStyles = (
     },
 
     failedResultIcon: {
-      backgroundColor: dark
-        ? '#492626'
-        : '#FCECEC',
+      backgroundColor: dark ? '#492626' : '#FCECEC',
+    },
+
+    warningResultIcon: {
+      backgroundColor: dark ? '#3B3320' : '#FFF7E5',
     },
 
     resultIconText: {
       fontSize: 40,
       fontWeight: '900',
       color: c.primary,
+    },
+
+    failedResultIconText: {
+      color: c.error || '#C0392B',
+    },
+
+    warningResultIconText: {
+      color: dark ? '#F2D99A' : '#B7791F',
     },
 
     resultHeading: {
@@ -2652,9 +2777,7 @@ const createStyles = (
 
     noticeCard: {
       width: '100%',
-      backgroundColor: dark
-        ? '#3B3320'
-        : '#FFF7E5',
+      backgroundColor: dark ? '#3B3320' : '#FFF7E5',
       borderRadius: 13,
       padding: 15,
       marginTop: 18,
