@@ -1,11 +1,12 @@
-
 import React from 'react';
 import {
-  View,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  StyleSheet,
-  ScrollView,
+  View,
 } from 'react-native';
 
 export type TransferReviewScreenProps = {
@@ -15,6 +16,7 @@ export type TransferReviewScreenProps = {
   };
   amount: number;
   narration: string;
+  fee?: number;
   onContinue: () => void;
   onBack: () => void;
 };
@@ -26,27 +28,38 @@ const BACKGROUND = '#F7F7F7';
 const WHITE = '#FFFFFF';
 const BORDER = '#E1E5E1';
 
-const formatNaira = (amount: number) =>
-  `₦${amount.toLocaleString('en-NG', {
+const formatNaira = (amount: number): string => {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  return `₦${safeAmount.toLocaleString('en-NG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+};
 
 export default function TransferReviewScreen({
   recipient,
   amount,
   narration,
+  fee = 0,
   onContinue,
   onBack,
 }: TransferReviewScreenProps) {
-  const fee = 0;
-  const totalDebit = amount + fee;
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const safeFee = Number.isFinite(fee) && fee >= 0 ? fee : 0;
+  const totalDebit = safeAmount + safeFee;
+
+  const trimmedName = recipient?.name?.trim() || 'ZENIMONIES User';
+  const avatarInitial = trimmedName.charAt(0).toUpperCase() || 'Z';
+  const trimmedNarration = narration?.trim() || '';
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor={BACKGROUND} />
+
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -54,101 +67,81 @@ export default function TransferReviewScreen({
             onPress={onBack}
             style={styles.backButton}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
           >
             <Text style={styles.backText}>‹</Text>
           </TouchableOpacity>
 
-          <Text style={styles.headerTitle}>
-            Review Transfer
-          </Text>
+          <Text style={styles.headerTitle}>Review Transfer</Text>
         </View>
 
         {/* Amount */}
         <View style={styles.amountCard}>
-          <Text style={styles.amountLabel}>
-            You are sending
-          </Text>
+          <Text style={styles.amountLabel}>You are sending</Text>
 
-          <Text style={styles.amount}>
-            {formatNaira(amount)}
+          <Text selectable style={styles.amount}>
+            {formatNaira(safeAmount)}
           </Text>
         </View>
 
         {/* Recipient */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            Recipient Details
-          </Text>
+          <Text style={styles.sectionTitle}>Recipient Details</Text>
 
           <View style={styles.recipientRow}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {recipient.name?.charAt(0)?.toUpperCase() || 'Z'}
-              </Text>
+              <Text style={styles.avatarText}>{avatarInitial}</Text>
             </View>
 
             <View style={styles.recipientInfo}>
-              <Text style={styles.recipientName}>
-                {recipient.name}
+              <Text style={styles.recipientName}>{trimmedName}</Text>
+
+              <Text selectable style={styles.recipientPhone}>
+                {recipient?.phone || ''}
               </Text>
 
-              <Text style={styles.recipientPhone}>
-                {recipient.phone}
-              </Text>
-
-              <Text style={styles.verifiedText}>
-                Account verified
-              </Text>
+              <Text style={styles.verifiedText}>Account verified</Text>
             </View>
           </View>
         </View>
 
         {/* Transfer Details */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            Transfer Details
-          </Text>
+          <Text style={styles.sectionTitle}>Transfer Details</Text>
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>
-              Transfer amount
-            </Text>
+            <Text style={styles.detailLabel}>Transfer amount</Text>
 
             <Text style={styles.detailValue}>
-              {formatNaira(amount)}
+              {formatNaira(safeAmount)}
             </Text>
           </View>
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>
-              Transfer fee
-            </Text>
+            <Text style={styles.detailLabel}>Transfer fee</Text>
 
             <Text style={styles.detailValue}>
-              {formatNaira(fee)}
+              {formatNaira(safeFee)}
             </Text>
           </View>
 
           <View style={styles.divider} />
 
           <View style={styles.detailRow}>
-            <Text style={styles.totalLabel}>
-              Total debit
-            </Text>
+            <Text style={styles.totalLabel}>Total debit</Text>
 
             <Text style={styles.totalValue}>
               {formatNaira(totalDebit)}
             </Text>
           </View>
 
-          {!!narration?.trim() && (
+          {!!trimmedNarration && (
             <View style={styles.narrationContainer}>
-              <Text style={styles.detailLabel}>
-                Narration
-              </Text>
+              <Text style={styles.detailLabel}>Narration</Text>
 
               <Text style={styles.narrationText}>
-                {narration}
+                {trimmedNarration}
               </Text>
             </View>
           )}
@@ -159,17 +152,17 @@ export default function TransferReviewScreen({
           style={styles.continueButton}
           onPress={onContinue}
           activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Continue to PIN authorization"
         >
-          <Text style={styles.continueButtonText}>
-            Continue
-          </Text>
+          <Text style={styles.continueButtonText}>Continue</Text>
         </TouchableOpacity>
 
         <Text style={styles.securityText}>
           Your transaction is protected.
         </Text>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -313,6 +306,9 @@ const styles = StyleSheet.create({
     color: BLACK,
     fontSize: 14,
     fontWeight: '700',
+    marginLeft: 12,
+    textAlign: 'right',
+    flexShrink: 1,
   },
 
   divider: {
@@ -345,6 +341,7 @@ const styles = StyleSheet.create({
     color: BLACK,
     fontSize: 14,
     marginTop: 5,
+    lineHeight: 20,
   },
 
   continueButton: {
