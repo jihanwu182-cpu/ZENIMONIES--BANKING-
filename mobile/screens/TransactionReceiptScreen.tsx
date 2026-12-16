@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Alert,
+  SafeAreaView,
   ScrollView,
   Share,
   StatusBar,
@@ -10,10 +11,13 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { getColors } from '../theme/colors';
+
 // ======================================================
 // ZENIMONIES BANKING — COMPACT PREMIUM RECEIPT
 // Bank-issued Session ID only.
 // ======================================================
+
 export type ReceiptTransaction = {
   id: string;
   title: string;
@@ -38,31 +42,48 @@ export type ReceiptTransaction = {
   customerNumber?: string;
   electricityToken?: string;
 };
+
 type Props = {
   transaction: ReceiptTransaction;
   customerName?: string;
   accountNumber?: string;
   onBack: () => void;
 };
+
 export default function TransactionReceiptScreen({
   transaction,
+  customerName,
+  accountNumber,
   onBack,
 }: Props) {
   const { colors, mode } = useTheme();
-  const styles = createStyles(colors, mode === 'dark');
+  const isDark = mode === 'dark';
+
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   const isCredit = transaction.type === 'credit';
+  const cleanedAmount = String(transaction.amount || '')
+    .trim()
+    .replace(/^[+-]\s*/, '');
+
   const status = (transaction.status || 'Unknown').toLowerCase();
+
   const isSuccessful =
-    status.includes('success') ||
-    status.includes('completed');
+    status.includes('success') || status.includes('completed');
+
   const isPending =
     status.includes('pending') ||
     status.includes('processing') ||
-    status.includes('under_review');
+    status.includes('under_review') ||
+    status.includes('queued') ||
+    status.includes('initiated');
+
   const isFailed =
     status.includes('failed') ||
     status.includes('reversed') ||
+    status.includes('refunded') ||
     status.includes('declined');
+
   const statusLabel = isSuccessful
     ? 'Successful'
     : isPending
@@ -70,6 +91,7 @@ export default function TransactionReceiptScreen({
       : isFailed
         ? 'Failed'
         : transaction.status || 'Unknown';
+
   const statusColor = isSuccessful
     ? colors.success
     : isPending
@@ -77,7 +99,9 @@ export default function TransactionReceiptScreen({
       : isFailed
         ? colors.error
         : colors.textSecondary;
+
   const currency = transaction.currency || 'NGN';
+
   // Only accept a numeric Session ID supplied by the bank.
   // Never use the internal transaction UUID as a substitute.
   const bankSessionId =
@@ -85,12 +109,11 @@ export default function TransactionReceiptScreen({
     /^\d+$/.test(transaction.bankSessionId.trim())
       ? transaction.bankSessionId.trim()
       : undefined;
-  const amountLabel = isCredit
-    ? 'Amount received'
-    : 'Amount sent';
-  const directionLabel = isCredit
-    ? 'Money received'
-    : 'Money sent';
+
+  const amountLabel = isCredit ? 'Amount received' : 'Amount sent';
+  const directionLabel = isCredit ? 'Money received' : 'Money sent';
+  const displayTitle = (transaction.title || directionLabel).trim();
+
   const receiptRows: {
     label: string;
     value?: string;
@@ -102,6 +125,20 @@ export default function TransactionReceiptScreen({
         : transaction.recipientName,
     },
     {
+      label: isCredit ? 'Sender account' : 'Recipient account',
+      value: isCredit
+        ? transaction.senderAccount
+        : transaction.recipientAccount,
+    },
+    {
+      label: 'Account holder',
+      value: customerName,
+    },
+    {
+      label: 'Account number',
+      value: accountNumber,
+    },
+    {
       label: 'Date and time',
       value: transaction.date,
     },
@@ -110,10 +147,15 @@ export default function TransactionReceiptScreen({
       value: bankSessionId,
     },
     {
+      label: 'Reference',
+      value: transaction.reference,
+    },
+    {
       label: 'Description',
       value: transaction.description,
     },
   ];
+
   // Additional details are shown only when relevant
   // to the outgoing transaction.
   if (!isCredit) {
@@ -132,6 +174,7 @@ export default function TransactionReceiptScreen({
       }
     );
   }
+
   // Utility payment details.
   if (
     transaction.provider ||
@@ -158,24 +201,31 @@ export default function TransactionReceiptScreen({
       }
     );
   }
-  const visibleRows = receiptRows.filter(
-    (row) => Boolean(row.value)
-  );
+
+  const visibleRows = receiptRows
+    .filter(
+      (row): row is { label: string; value: string } =>
+        Boolean(row.value && String(row.value).trim() !== '')
+    )
+    .map((row) => ({
+      label: row.label,
+      value: String(row.value).trim(),
+    }));
+
   const receiptMessage = [
     'ZENIMONIES BANKING',
     'TRANSACTION RECEIPT',
     '',
     statusLabel.toUpperCase(),
-    `${isCredit ? '+' : '-'}${transaction.amount} ${currency}`,
+    `${isCredit ? '+' : '-'}${cleanedAmount} ${currency}`,
     '',
-    `Type: ${transaction.title || directionLabel}`,
-    ...visibleRows.map(
-      (row) => `${row.label}: ${row.value}`
-    ),
+    `Type: ${displayTitle}`,
+    ...visibleRows.map((row) => `${row.label}: ${row.value}`),
     '',
     'Thank you for banking with ZENIMONIES.',
     'Banking made simple.',
   ].join('\n');
+
   const handleShareReceipt = async () => {
     try {
       await Share.share({
@@ -189,13 +239,14 @@ export default function TransactionReceiptScreen({
       );
     }
   };
+
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <StatusBar
-        barStyle={
-          mode === 'dark' ? 'light-content' : 'dark-content'
-        }
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.surface}
       />
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -206,11 +257,10 @@ export default function TransactionReceiptScreen({
         >
           <Text style={styles.backArrow}>‹</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          Transaction Receipt
-        </Text>
+        <Text style={styles.headerTitle}>Transaction Receipt</Text>
         <View style={styles.headerSpacer} />
       </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
@@ -221,14 +271,11 @@ export default function TransactionReceiptScreen({
             <Text style={styles.logoText}>Z</Text>
           </View>
           <View>
-            <Text style={styles.brandName}>
-              ZENIMONIES
-            </Text>
-            <Text style={styles.brandSubtitle}>
-              BANKING
-            </Text>
+            <Text style={styles.brandName}>ZENIMONIES</Text>
+            <Text style={styles.brandSubtitle}>BANKING</Text>
           </View>
         </View>
+
         {/* Main receipt */}
         <View style={styles.receiptCard}>
           {/* Status */}
@@ -239,65 +286,59 @@ export default function TransactionReceiptScreen({
                 { backgroundColor: statusColor },
               ]}
             />
-            <Text
-              style={[
-                styles.statusText,
-                { color: statusColor },
-              ]}
-            >
+            <Text style={[styles.statusText, { color: statusColor }]}>
               {statusLabel.toUpperCase()}
             </Text>
           </View>
+
           {/* Amount */}
-          <Text style={styles.amountLabel}>
-            {amountLabel}
-          </Text>
+          <Text style={styles.amountLabel}>{amountLabel}</Text>
           <Text
+            selectable
             style={[
               styles.amount,
               {
-                color: isCredit
-                  ? colors.success
-                  : colors.text,
+                color: isCredit ? colors.success : colors.text,
               },
             ]}
           >
             {isCredit ? '+' : '-'}
-            {transaction.amount}
+            {cleanedAmount}
           </Text>
-          <Text style={styles.currency}>
-            {currency}
-          </Text>
+          <Text style={styles.currency}>{currency}</Text>
+
           <View style={styles.divider} />
+
           {/* Essential transaction information */}
           <View style={styles.detailsHeader}>
-            <Text style={styles.sectionTitle}>
-              TRANSACTION DETAILS
-            </Text>
+            <Text style={styles.sectionTitle}>TRANSACTION DETAILS</Text>
             <Text style={styles.transactionType}>
-              {transaction.title.toUpperCase()}
+              {displayTitle.toUpperCase()}
             </Text>
           </View>
+
           {visibleRows.map((item, index) => (
             <View
               key={`${item.label}-${index}`}
-              style={styles.detailRow}
+              style={[
+                styles.detailRow,
+                index === visibleRows.length - 1 &&
+                  styles.lastDetailRow,
+              ]}
             >
-              <Text style={styles.detailLabel}>
-                {item.label}
-              </Text>
+              <Text style={styles.detailLabel}>{item.label}</Text>
               <Text
                 selectable
                 style={[
                   styles.detailValue,
-                  item.label === 'Session ID' &&
-                    styles.sessionValue,
+                  item.label === 'Session ID' && styles.sessionValue,
                 ]}
               >
                 {item.value}
               </Text>
             </View>
           ))}
+
           {!bankSessionId && (
             <View style={styles.sessionNotice}>
               <Text style={styles.sessionNoticeText}>
@@ -305,12 +346,14 @@ export default function TransactionReceiptScreen({
               </Text>
             </View>
           )}
+
           <View style={styles.footer}>
             <Text style={styles.footerText}>
               Thank you for banking with ZENIMONIES.
             </Text>
           </View>
         </View>
+
         {/* Share */}
         <TouchableOpacity
           style={styles.shareButton}
@@ -320,30 +363,28 @@ export default function TransactionReceiptScreen({
           accessibilityLabel="Share transaction receipt"
         >
           <Text style={styles.shareIcon}>↗</Text>
-          <Text style={styles.shareButtonText}>
-            Share Receipt
-          </Text>
+          <Text style={styles.shareButtonText}>Share Receipt</Text>
         </TouchableOpacity>
+
         <TouchableOpacity
           style={styles.backToTransactions}
           onPress={onBack}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
-          <Text style={styles.backToTransactionsText}>
-            ‹  Back to Transactions
-          </Text>
+          <Text style={styles.backToTransactionsText}>‹ Back</Text>
         </TouchableOpacity>
+
         <Text style={styles.securityNote}>
           Never share your PIN, password or OTP.
         </Text>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
-function createStyles(
-  colors: ReturnType<typeof import('../theme/colors').getColors>,
-  isDark: boolean
-) {
+
+function createStyles(colors: ReturnType<typeof getColors>) {
   return StyleSheet.create({
     container: {
       flex: 1,
@@ -496,6 +537,9 @@ function createStyles(
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
       gap: 12,
+    },
+    lastDetailRow: {
+      borderBottomWidth: 0,
     },
     detailLabel: {
       flex: 0.85,
