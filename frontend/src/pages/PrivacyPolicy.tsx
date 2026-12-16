@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import PublicFooter from '../components/PublicFooter.tsx';
 
 const PrivacyPolicy: React.FC = () => {
   return (
@@ -10,7 +11,8 @@ const PrivacyPolicy: React.FC = () => {
         color: '#172b22',
         fontFamily:
           'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif',
-        paddingBottom: '48px',
+        display: 'flex',
+        flexDirection: 'column',
       }}
     >
       <header
@@ -57,12 +59,13 @@ const PrivacyPolicy: React.FC = () => {
       <main
         style={{
           width: 'min(900px, 92%)',
-          margin: '32px auto 0',
+          margin: '32px auto 48px',
           background: '#ffffff',
           border: '1px solid #e5ebe8',
           borderRadius: '16px',
           padding: '32px',
           lineHeight: 1.7,
+          flex: 1,
         }}
       >
         <h1 style={{ marginTop: 0, color: '#063b2d' }}>Privacy Policy</h1>
@@ -84,21 +87,31 @@ const PrivacyPolicy: React.FC = () => {
           Number (NIN), and transaction records.
         </p>
 
-        <h2 style={{ color: '#063b2d', fontSize: '18px' }}>2. Banking &amp; Payment Partners</h2>
+        <h2 style={{ color: '#063b2d', fontSize: '18px' }}>2. Banking &amp; Payment Infrastructure</h2>
         <p>
           Zenimonies is a financial technology platform operated by ZENIMONIES DIGITAL SERVICES
-          LIMITED (RC: 9974898). Regulated banking, wallet infrastructure, and payment settlement
-          services are provided in partnership with <strong>[Partner Bank/Payment Provider Name]</strong>,
-          a financial institution licensed and regulated by the Central Bank of Nigeria (CBN).
+          LIMITED (RC: 9974898). Zenimonies acts strictly as a technology platform and does not
+          hold customer deposits directly. Regulated banking, virtual account issuance, and
+          payment settlement services are provided through Central Bank of Nigeria (CBN)-licensed
+          financial institutions and payment partners.
         </p>
 
-        <h2 style={{ color: '#063b2d', fontSize: '18px' }}>3. Contact &amp; Registered Office</h2>
+        <h2 style={{ color: '#063b2d', fontSize: '18px' }}>3. Data Security &amp; Retention</h2>
+        <p>
+          We use industry-standard encryption and access controls to safeguard user records and
+          retain information only for as long as required to deliver services and satisfy statutory
+          compliance obligations in Nigeria.
+        </p>
+
+        <h2 style={{ color: '#063b2d', fontSize: '18px' }}>4. Contact &amp; Registered Office</h2>
         <p>
           For privacy inquiries or data access requests, contact us at{' '}
           <strong>support@zenimonies.com</strong> or visit our registered office at:{' '}
           <strong>[Your Street Address], Benin City, Edo State, Nigeria</strong>.
         </p>
       </main>
+
+      <PublicFooter />
     </div>
   );
 };
