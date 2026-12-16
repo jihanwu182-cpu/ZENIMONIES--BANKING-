@@ -1247,7 +1247,7 @@ const Home: React.FC = () => {
           <div className="zen-footer-bottom">
             <div className="zen-footer-legal">
               <p>
-                © {new Date().getFullYear()} ZENIMONIES DIGITAL SERVICE
+                © {new Date().getFullYear()} ZENIMONIES DIGITAL SERVICES
                 LIMITED (RC: 9974898). All rights reserved.
               </p>
 
