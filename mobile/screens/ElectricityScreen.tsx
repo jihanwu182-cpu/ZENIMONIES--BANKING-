@@ -1,13 +1,9 @@
-import React, {
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
   Image,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   SafeAreaView,
@@ -56,7 +52,7 @@ interface ElectricityScreenProps {
   onValidate?: (
     provider: string,
     meterNumber: string,
-    meterType: 'prepaid' | 'postpaid',
+    meterType: 'prepaid' | 'postpaid'
   ) => Promise<MeterCustomer>;
 
   onPay?: (
@@ -64,12 +60,10 @@ interface ElectricityScreenProps {
     meterNumber: string,
     meterType: 'prepaid' | 'postpaid',
     amount: number,
-    transactionPin: string,
+    transactionPin: string
   ) => Promise<ElectricityPaymentResult>;
 
-  onRequery?: (
-    reference: string,
-  ) => Promise<ElectricityPaymentResult>;
+  onRequery?: (reference: string) => Promise<ElectricityPaymentResult>;
 }
 
 const GREEN = '#00843D';
@@ -80,19 +74,22 @@ const BACKGROUND = '#F6F8F3';
 const WHITE = '#FFFFFF';
 const BORDER = '#E9EDE5';
 
+const MAX_PENDING_REQUERY_ATTEMPTS = 6;
+const TOKEN_RECOVERY_DELAYS_MS = [5000, 10000, 15000];
+
 const PROVIDERS: ElectricityProvider[] = [
-  {id: 'APLE', name: 'Aba Electricity', shortName: 'APLE'},
-  {id: 'AEDC', name: 'Abuja Electricity', shortName: 'AEDC'},
-  {id: 'BEDC', name: 'Benin Electricity', shortName: 'BEDC'},
-  {id: 'EKEDC', name: 'Eko Electricity', shortName: 'EKEDC'},
-  {id: 'EEDC', name: 'Enugu Electricity', shortName: 'EEDC'},
-  {id: 'IBEDC', name: 'Ibadan Electricity', shortName: 'IBEDC'},
-  {id: 'IKEDC', name: 'Ikeja Electricity', shortName: 'IKEDC'},
-  {id: 'JED', name: 'Jos Electricity', shortName: 'JED'},
-  {id: 'KAEDCO', name: 'Kaduna Electricity', shortName: 'KAEDCO'},
-  {id: 'KEDCO', name: 'Kano Electricity', shortName: 'KEDCO'},
-  {id: 'PHEDC', name: 'Port Harcourt Electricity', shortName: 'PHEDC'},
-  {id: 'YEDC', name: 'Yola Electricity', shortName: 'YEDC'},
+  { id: 'APLE', name: 'Aba Electricity', shortName: 'APLE' },
+  { id: 'AEDC', name: 'Abuja Electricity', shortName: 'AEDC' },
+  { id: 'BEDC', name: 'Benin Electricity', shortName: 'BEDC' },
+  { id: 'EKEDC', name: 'Eko Electricity', shortName: 'EKEDC' },
+  { id: 'EEDC', name: 'Enugu Electricity', shortName: 'EEDC' },
+  { id: 'IBEDC', name: 'Ibadan Electricity', shortName: 'IBEDC' },
+  { id: 'IKEDC', name: 'Ikeja Electricity', shortName: 'IKEDC' },
+  { id: 'JED', name: 'Jos Electricity', shortName: 'JED' },
+  { id: 'KAEDCO', name: 'Kaduna Electricity', shortName: 'KAEDCO' },
+  { id: 'KEDCO', name: 'Kano Electricity', shortName: 'KEDCO' },
+  { id: 'PHEDC', name: 'Port Harcourt Electricity', shortName: 'PHEDC' },
+  { id: 'YEDC', name: 'Yola Electricity', shortName: 'YEDC' },
 ];
 
 // Providers temporarily unavailable while Sandbox verification/token delivery
@@ -137,14 +134,12 @@ type PaymentStatus =
   | 'failed';
 
 const formatCurrency = (amount: number) =>
-  `₦${amount.toLocaleString('en-NG')}`;
+  `₦${Number(amount || 0).toLocaleString('en-NG')}`;
 
 // Providers may return token values such as:
 // "Token: 123456", "Token : token: 123456", or " 123456 ".
 // Remove repeated display labels without changing the actual token.
-const normalizeElectricityToken = (
-  value?: string | null,
-): string => {
+const normalizeElectricityToken = (value?: string | null): string => {
   if (!value) return '';
 
   return String(value)
@@ -189,9 +184,7 @@ const ElectricityScreen: React.FC<ElectricityScreenProps> = ({
   const [amount, setAmount] = useState('');
   const [transactionPin, setTransactionPin] = useState('');
 
-  const [customer, setCustomer] =
-    useState<MeterCustomer | null>(null);
-
+  const [customer, setCustomer] = useState<MeterCustomer | null>(null);
   const [paymentResult, setPaymentResult] =
     useState<ElectricityPaymentResult | null>(null);
 
@@ -201,22 +194,23 @@ const ElectricityScreen: React.FC<ElectricityScreenProps> = ({
   const [requeryLoading, setRequeryLoading] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [pinVisible, setPinVisible] = useState(false);
+  const [pendingRequeryExhausted, setPendingRequeryExhausted] =
+    useState(false);
+  const [tokenRecoveryExhausted, setTokenRecoveryExhausted] =
+    useState(false);
 
-  const pinInputRef =
-    useRef<React.ElementRef<typeof TextInput>>(null);
+  const pinInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const verificationAttemptRef = useRef('');
-
- const requeryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
- const requeryInFlightRef = useRef(false); 
-
-  const tokenRecoveryTimerRef =
-  useRef<ReturnType<typeof setTimeout> | null>(null);
-
-const tokenRecoveryAttemptsRef = useRef(0);
-  
-  const selectedProvider = PROVIDERS.find(
-    item => item.id === provider,
+  const validationRequestIdRef = useRef(0);
+  const isSubmittingRef = useRef(false);
+  const requeryInFlightRef = useRef(false);
+  const pendingRequeryAttemptsRef = useRef(0);
+  const tokenRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
   );
+  const tokenRecoveryAttemptsRef = useRef(0);
+
+  const selectedProvider = PROVIDERS.find((item) => item.id === provider);
 
   const numericAmount = Number(amount.replace(/,/g, ''));
 
@@ -229,22 +223,24 @@ const tokenRecoveryAttemptsRef = useRef(0);
   const isPinValid = /^\d{4}$/.test(transactionPin);
 
   const customerName =
-    customer?.name ||
-    customer?.customerName ||
-    'Verified Customer';
+    customer?.name || customer?.customerName || 'Verified Customer';
 
-const displayToken = normalizeElectricityToken(
-  paymentResult?.token ||
-  paymentResult?.electricity_token,
-);
-  
+  const displayToken = normalizeElectricityToken(
+    paymentResult?.token || paymentResult?.electricity_token
+  );
+
   const resetVerification = () => {
+    validationRequestIdRef.current += 1;
     setCustomer(null);
     setPaymentResult(null);
     setVerificationError('');
     setShowConfirmation(false);
     setPinVisible(false);
     setTransactionPin('');
+    setPendingRequeryExhausted(false);
+    setTokenRecoveryExhausted(false);
+    pendingRequeryAttemptsRef.current = 0;
+    tokenRecoveryAttemptsRef.current = 0;
     setStatus('idle');
   };
 
@@ -252,7 +248,7 @@ const displayToken = normalizeElectricityToken(
     if (!isProviderAvailable(value)) {
       Alert.alert(
         'Coming Soon',
-        'This electricity provider is temporarily unavailable while we complete testing.',
+        'This electricity provider is temporarily unavailable while we complete testing.'
       );
       return;
     }
@@ -269,9 +265,7 @@ const displayToken = normalizeElectricityToken(
     resetVerification();
   };
 
-  const handleMeterTypeChange = (
-    value: 'prepaid' | 'postpaid',
-  ) => {
+  const handleMeterTypeChange = (value: 'prepaid' | 'postpaid') => {
     verificationAttemptRef.current = '';
     setMeterType(value);
     resetVerification();
@@ -279,14 +273,19 @@ const displayToken = normalizeElectricityToken(
 
   const handleAmountChange = (value: string) => {
     setAmount(value.replace(/\D/g, ''));
+  };
+
+  const handleChangeMeter = () => {
+    if (loading) return;
+    verificationAttemptRef.current = '';
     resetVerification();
   };
 
-  const handleContinue = async () => {
+  const handleContinue = async (isRetry = false) => {
     if (!provider) {
       Alert.alert(
         'Select electricity provider',
-        'Please select your electricity distribution company.',
+        'Please select your electricity distribution company.'
       );
       return;
     }
@@ -294,7 +293,7 @@ const displayToken = normalizeElectricityToken(
     if (!isProviderAvailable(provider)) {
       Alert.alert(
         'Coming Soon',
-        'This electricity provider is temporarily unavailable while we complete testing.',
+        'This electricity provider is temporarily unavailable while we complete testing.'
       );
       return;
     }
@@ -302,7 +301,7 @@ const displayToken = normalizeElectricityToken(
     if (!isMeterValid) {
       Alert.alert(
         'Invalid meter number',
-        'Please enter a valid meter number.',
+        'Please enter a valid meter number.'
       );
       return;
     }
@@ -310,10 +309,16 @@ const displayToken = normalizeElectricityToken(
     if (!onValidate) {
       Alert.alert(
         'Unavailable',
-        'Meter validation is currently unavailable.',
+        'Meter validation is currently unavailable.'
       );
       return;
     }
+
+    if (isRetry) {
+      verificationAttemptRef.current = `${provider}|${meterType}|${meterNumber.trim()}`;
+    }
+
+    const requestId = ++validationRequestIdRef.current;
 
     setLoading(true);
     setStatus('validating');
@@ -326,19 +331,22 @@ const displayToken = normalizeElectricityToken(
       const result = await onValidate(
         provider,
         meterNumber.trim(),
-        meterType,
+        meterType
       );
+
+      if (requestId !== validationRequestIdRef.current) return;
 
       if (!result || !(result.name || result.customerName)) {
         throw new Error(
-          'The provider did not return a verified customer name. Please try again.',
+          'The provider did not return a verified customer name. Please try again.'
         );
       }
 
       setCustomer(result);
       setStatus('verified');
-
     } catch (error: any) {
+      if (requestId !== validationRequestIdRef.current) return;
+
       const message =
         error?.response?.data?.message ||
         error?.message ||
@@ -346,7 +354,9 @@ const displayToken = normalizeElectricityToken(
       setStatus('idle');
       setVerificationError(message);
     } finally {
-      setLoading(false);
+      if (requestId === validationRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -375,23 +385,67 @@ const displayToken = normalizeElectricityToken(
     }, 800);
 
     return () => clearTimeout(timer);
-  }, [provider, meterNumber, meterType, customer, loading, showConfirmation, status]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    provider,
+    meterNumber,
+    meterType,
+    customer,
+    loading,
+    showConfirmation,
+    status,
+  ]);
+
+  const handleProceedToConfirmation = () => {
+    if (!customer) {
+      Alert.alert(
+        'Meter not verified',
+        'Please verify your meter number before continuing.'
+      );
+      return;
+    }
+
+    if (!isAmountValid) {
+      Alert.alert(
+        'Invalid amount',
+        `Enter an amount between ${formatCurrency(MIN_AMOUNT)} and ${formatCurrency(MAX_AMOUNT)}.`
+      );
+      return;
+    }
+
+    setShowConfirmation(true);
+    setTransactionPin('');
+  };
 
   const openPinScreen = () => {
     if (!isProviderAvailable(provider)) {
       Alert.alert(
         'Coming Soon',
-        'This electricity provider is temporarily unavailable.',
+        'This electricity provider is temporarily unavailable.'
       );
       return;
     }
 
-    if (!customer || !isAmountValid) return;
+    if (!customer) {
+      Alert.alert(
+        'Meter not verified',
+        'Please verify your meter number first.'
+      );
+      return;
+    }
+
+    if (!isAmountValid) {
+      Alert.alert(
+        'Invalid amount',
+        `Enter an amount between ${formatCurrency(MIN_AMOUNT)} and ${formatCurrency(MAX_AMOUNT)}.`
+      );
+      return;
+    }
 
     if (!onPay) {
       Alert.alert(
         'Unavailable',
-        'Electricity payment is currently unavailable.',
+        'Electricity payment is currently unavailable.'
       );
       return;
     }
@@ -401,30 +455,44 @@ const displayToken = normalizeElectricityToken(
   };
 
   const executePayment = async () => {
-  if (!isProviderAvailable(provider)) {
-    Alert.alert(
-      'Coming Soon',
-      'This electricity provider is temporarily unavailable.',
-    );
-    return;
-  }
+    if (!isProviderAvailable(provider)) {
+      Alert.alert(
+        'Coming Soon',
+        'This electricity provider is temporarily unavailable.'
+      );
+      return;
+    }
 
-  if (!onPay || !customer || !isPinValid || loading) return;
+    if (
+      !onPay ||
+      !customer ||
+      !isPinValid ||
+      loading ||
+      isSubmittingRef.current
+    ) {
+      return;
+    }
 
-  if (!isAmountValid) {
-    Alert.alert(
-      'Invalid amount',
-      `The minimum electricity purchase is ${formatCurrency(MIN_AMOUNT)}.`,
-    );
-    return;
-  }
+    if (!isAmountValid) {
+      Alert.alert(
+        'Invalid amount',
+        `The minimum electricity purchase is ${formatCurrency(MIN_AMOUNT)}.`
+      );
+      return;
+    }
 
-  const submittedPin = transactionPin;
+    isSubmittingRef.current = true;
+    const submittedPin = transactionPin;
+
     setPinVisible(false);
     setTransactionPin('');
     setLoading(true);
     setStatus('paying');
     setPaymentResult(null);
+    setPendingRequeryExhausted(false);
+    setTokenRecoveryExhausted(false);
+    pendingRequeryAttemptsRef.current = 0;
+    tokenRecoveryAttemptsRef.current = 0;
 
     try {
       const result = await onPay(
@@ -432,7 +500,7 @@ const displayToken = normalizeElectricityToken(
         meterNumber.trim(),
         meterType,
         numericAmount,
-        submittedPin,
+        submittedPin
       );
 
       setPaymentResult(result);
@@ -444,6 +512,9 @@ const displayToken = normalizeElectricityToken(
 
       if (isSuccessfulResponse(result)) {
         setStatus('success');
+        if (result.token_recovery_stopped) {
+          setTokenRecoveryExhausted(true);
+        }
         return;
       }
 
@@ -452,9 +523,9 @@ const displayToken = normalizeElectricityToken(
       Alert.alert(
         'Payment unsuccessful',
         result.message ||
-          'The payment could not be confirmed as successful. Check your transaction history before trying again.',
+          'The payment could not be confirmed as successful. Check your transaction history before trying again.'
       );
-    } catch (error: any) {
+    } catch {
       // A connection error does not prove that the provider failed.
       // Keep the transaction pending to prevent an unsafe retry.
       setStatus('pending');
@@ -464,6 +535,7 @@ const displayToken = normalizeElectricityToken(
           'The payment response could not be confirmed. Please check the transaction status before attempting another payment.',
       });
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
@@ -474,10 +546,10 @@ const displayToken = normalizeElectricityToken(
     const reference = paymentResult?.reference;
 
     if (!reference || !onRequery || requeryInFlightRef.current) {
-      if (!silent) {
+      if (!silent && !requeryInFlightRef.current) {
         Alert.alert(
           'Reference unavailable',
-          'The original payment reference is missing. Please check your transaction history.',
+          'The original payment reference is missing. Please check your transaction history.'
         );
       }
       return;
@@ -493,39 +565,44 @@ const displayToken = normalizeElectricityToken(
       const result = await onRequery(reference);
 
       const recoveredToken =
-  result.token ||
-  result.electricity_token ||
-  paymentResult?.token ||
-  paymentResult?.electricity_token ||
-  '';
+        result.token ||
+        result.electricity_token ||
+        paymentResult?.token ||
+        paymentResult?.electricity_token ||
+        '';
 
-const updatedResult: ElectricityPaymentResult = {
-  ...paymentResult,
-  ...result,
-  token: recoveredToken,
-  electricity_token: recoveredToken,
-  reference: result.reference || reference,
-};
+      const normalizedRecoveredToken =
+        normalizeElectricityToken(recoveredToken);
+
+      const updatedResult: ElectricityPaymentResult = {
+        ...paymentResult,
+        ...result,
+        token: recoveredToken,
+        electricity_token: recoveredToken,
+        reference: result.reference || reference,
+      };
 
       setPaymentResult(updatedResult);
 
+      if (updatedResult.token_recovery_stopped === true) {
+        setTokenRecoveryExhausted(true);
+      }
+
       const resultStatus = String(
-        updatedResult.status || '',
+        updatedResult.status || ''
       ).toLowerCase();
 
       // Only an explicit completed status confirms payment.
       // A generic success flag may only mean the requery request was handled.
-      if (
-        ['success', 'successful', 'completed'].includes(resultStatus)
-      ) {
+      if (['success', 'successful', 'completed'].includes(resultStatus)) {
         setStatus('success');
 
         if (!silent) {
           Alert.alert(
             'Payment Confirmed',
-            displayToken
+            normalizedRecoveredToken
               ? 'The electricity provider has confirmed your payment and token.'
-              : 'The electricity payment is confirmed. The token is not available yet; we will continue the permitted recovery checks.',
+              : 'The electricity payment is confirmed. The token is not available yet; check your transaction history or retry shortly.'
           );
         }
         return;
@@ -543,7 +620,7 @@ const updatedResult: ElectricityPaymentResult = {
             updatedResult.refunded
               ? 'The provider confirmed that the payment failed. Your wallet refund has been processed.'
               : updatedResult.message ||
-                  'The provider confirmed that this payment failed.',
+                  'The provider confirmed that this payment failed.'
           );
         }
         return;
@@ -555,17 +632,15 @@ const updatedResult: ElectricityPaymentResult = {
         Alert.alert(
           'Still Processing',
           updatedResult.message ||
-            'The provider has not confirmed the final payment status yet. Do not make another payment.',
+            'The provider has not confirmed the final payment status yet. Do not make another payment.'
         );
       }
     } catch (error: any) {
-      setStatus('pending');
-
       if (!silent) {
         Alert.alert(
           'Status Check Unavailable',
           error?.message ||
-            'We could not retrieve the payment status. Your transaction remains pending.',
+            'We could not retrieve the payment status. Your transaction remains pending.'
         );
       }
     } finally {
@@ -577,8 +652,7 @@ const updatedResult: ElectricityPaymentResult = {
     }
   };
 
- 
-  // Automatically reconcile pending payments and recover
+  // Automatically reconcile pending payments (bounded) and recover
   // missing prepaid electricity tokens.
   useEffect(() => {
     const reference = paymentResult?.reference;
@@ -586,14 +660,16 @@ const updatedResult: ElectricityPaymentResult = {
     if (!reference || !onRequery) {
       return;
     }
-      // Stop automatic recovery after a VTPass duplicate response.
+
     if (paymentResult?.token_recovery_stopped === true) {
       if (tokenRecoveryTimerRef.current) {
         clearTimeout(tokenRecoveryTimerRef.current);
         tokenRecoveryTimerRef.current = null;
       }
+      setTokenRecoveryExhausted(true);
       return;
     }
+
     // A confirmed token needs no further recovery.
     if (status === 'success' && displayToken) {
       tokenRecoveryAttemptsRef.current = 0;
@@ -606,9 +682,15 @@ const updatedResult: ElectricityPaymentResult = {
       return;
     }
 
-    // Pending payments retain their existing status checks.
+    // Pending payments retain bounded automatic status checks.
     if (status === 'pending') {
+      if (pendingRequeryAttemptsRef.current >= MAX_PENDING_REQUERY_ATTEMPTS) {
+        setPendingRequeryExhausted(true);
+        return;
+      }
+
       const timer = setTimeout(() => {
+        pendingRequeryAttemptsRef.current += 1;
         void handleRequery(true);
       }, 5000);
 
@@ -617,21 +699,23 @@ const updatedResult: ElectricityPaymentResult = {
 
     // Completed prepaid payments with missing tokens
     // receive controlled automatic recovery attempts.
-    if (
-      status === 'success' &&
-      meterType === 'prepaid' &&
-      !displayToken &&
-      tokenRecoveryAttemptsRef.current < 3
-    ) {
-     const delays = [5000, 10000, 15000];
+    if (status === 'success' && meterType === 'prepaid' && !displayToken) {
+      const attempt = tokenRecoveryAttemptsRef.current;
 
-      const attempt =
-        tokenRecoveryAttemptsRef.current;
+      if (attempt >= TOKEN_RECOVERY_DELAYS_MS.length) {
+        setTokenRecoveryExhausted(true);
+        return;
+      }
 
       tokenRecoveryTimerRef.current = setTimeout(() => {
         tokenRecoveryAttemptsRef.current += 1;
+        if (
+          tokenRecoveryAttemptsRef.current >= TOKEN_RECOVERY_DELAYS_MS.length
+        ) {
+          setTokenRecoveryExhausted(true);
+        }
         void handleRequery(true);
-      }, delays[attempt]);
+      }, TOKEN_RECOVERY_DELAYS_MS[attempt]);
 
       return () => {
         if (tokenRecoveryTimerRef.current) {
@@ -647,13 +731,8 @@ const updatedResult: ElectricityPaymentResult = {
         tokenRecoveryTimerRef.current = null;
       }
     };
-  }, [
-    status,
-    paymentResult,
-    displayToken,
-    meterType,
-    onRequery,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, paymentResult, displayToken, meterType, onRequery]);
 
   // Clean up recovery timers when the screen unmounts.
   useEffect(() => {
@@ -661,14 +740,12 @@ const updatedResult: ElectricityPaymentResult = {
       if (tokenRecoveryTimerRef.current) {
         clearTimeout(tokenRecoveryTimerRef.current);
       }
-
-      if (requeryTimerRef.current) {
-        clearInterval(requeryTimerRef.current);
-      }
     };
   }, []);
 
-   const handleNewPayment = () => {
+  const handleNewPayment = () => {
+    verificationAttemptRef.current = '';
+    validationRequestIdRef.current += 1;
     setProvider('');
     setShowProviders(false);
     setMeterNumber('');
@@ -677,6 +754,9 @@ const updatedResult: ElectricityPaymentResult = {
     setTransactionPin('');
     setCustomer(null);
     setVerificationError('');
+    setPendingRequeryExhausted(false);
+    setTokenRecoveryExhausted(false);
+    pendingRequeryAttemptsRef.current = 0;
     tokenRecoveryAttemptsRef.current = 0;
     setPaymentResult(null);
     setShowConfirmation(false);
@@ -686,13 +766,14 @@ const updatedResult: ElectricityPaymentResult = {
 
   const renderProviderDropdown = () => (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>
-        Select Service Provider
-      </Text>
+      <Text style={styles.sectionTitle}>Select Service Provider</Text>
 
       <TouchableOpacity
-        style={styles.providerDropdown}
-        onPress={() => setShowProviders(value => !value)}
+        style={[
+          styles.providerDropdown,
+          (loading || !!customer) && styles.disabledControl,
+        ]}
+        onPress={() => setShowProviders((value) => !value)}
         disabled={loading || !!customer}
         activeOpacity={0.8}
       >
@@ -712,8 +793,7 @@ const updatedResult: ElectricityPaymentResult = {
                 !selectedProvider && styles.placeholderText,
               ]}
             >
-              {selectedProvider?.name ||
-                'Choose electricity provider'}
+              {selectedProvider?.name || 'Choose electricity provider'}
             </Text>
 
             <Text style={styles.providerDropdownSub}>
@@ -730,7 +810,7 @@ const updatedResult: ElectricityPaymentResult = {
 
       {showProviders && (
         <View style={styles.providerList}>
-          {PROVIDERS.map(item => {
+          {PROVIDERS.map((item) => {
             const selected = provider === item.id;
             const available = isProviderAvailable(item.id);
 
@@ -802,13 +882,13 @@ const updatedResult: ElectricityPaymentResult = {
       <Text style={styles.sectionTitle}>Meter Type</Text>
 
       <View style={styles.meterTypeContainer}>
-        {(['prepaid', 'postpaid'] as const).map(type => (
+        {(['prepaid', 'postpaid'] as const).map((type) => (
           <TouchableOpacity
             key={type}
             style={[
               styles.meterTypeButton,
-              meterType === type &&
-                styles.meterTypeButtonSelected,
+              meterType === type && styles.meterTypeButtonSelected,
+              (loading || !!customer) && styles.disabledControl,
             ]}
             onPress={() => handleMeterTypeChange(type)}
             disabled={loading || !!customer}
@@ -817,8 +897,7 @@ const updatedResult: ElectricityPaymentResult = {
             <Text
               style={[
                 styles.meterTypeTitle,
-                meterType === type &&
-                  styles.meterTypeTitleSelected,
+                meterType === type && styles.meterTypeTitleSelected,
               ]}
             >
               {type.charAt(0).toUpperCase() + type.slice(1)}
@@ -829,115 +908,122 @@ const updatedResult: ElectricityPaymentResult = {
     </View>
   );
 
-  const renderAmount = () => (
-    <>
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Quick Amount</Text>
+  const renderAmount = () => {
+    const amountLocked =
+      loading ||
+      showConfirmation ||
+      status === 'success' ||
+      status === 'pending' ||
+      status === 'failed';
 
-        <View style={styles.quickAmounts}>
-          {QUICK_AMOUNTS.map(value => (
-            <TouchableOpacity
-              key={value}
-              style={[
-                styles.quickAmountButton,
-                amount === String(value) &&
-                  styles.quickAmountButtonSelected,
-              ]}
-              onPress={() => handleAmountChange(String(value))}
-              disabled={loading || !!customer}
-              activeOpacity={0.8}
-            >
-              <Text
+    return (
+      <>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Quick Amount</Text>
+
+          <View style={styles.quickAmounts}>
+            {QUICK_AMOUNTS.map((value) => (
+              <TouchableOpacity
+                key={value}
                 style={[
-                  styles.quickAmountText,
+                  styles.quickAmountButton,
                   amount === String(value) &&
-                    styles.quickAmountTextSelected,
+                    styles.quickAmountButtonSelected,
                 ]}
+                onPress={() => handleAmountChange(String(value))}
+                disabled={amountLocked}
+                activeOpacity={0.8}
               >
-                {formatCurrency(value)}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Preferred Amount</Text>
-
-        <View style={styles.amountInputContainer}>
-          <Text style={styles.currencySymbol}>₦</Text>
-
-          <TextInput
-            style={styles.amountInput}
-            placeholder="Enter amount"
-            placeholderTextColor={MUTED}
-            keyboardType="numeric"
-            value={amount}
-            onChangeText={handleAmountChange}
-            editable={!loading && !customer}
-          />
+                <Text
+                  style={[
+                    styles.quickAmountText,
+                    amount === String(value) &&
+                      styles.quickAmountTextSelected,
+                  ]}
+                >
+                  {formatCurrency(value)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
-        <Text style={styles.amountHint}>
-          Minimum: {formatCurrency(MIN_AMOUNT)}
-        </Text>
-      </View>
-    </>
-  );
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Preferred Amount</Text>
+
+          <View style={styles.amountInputContainer}>
+            <Text style={styles.currencySymbol}>₦</Text>
+
+            <TextInput
+              style={styles.amountInput}
+              placeholder="Enter amount"
+              placeholderTextColor={MUTED}
+              keyboardType="numeric"
+              value={amount}
+              onChangeText={handleAmountChange}
+              editable={!amountLocked}
+            />
+          </View>
+
+          <Text style={styles.amountHint}>
+            Minimum: {formatCurrency(MIN_AMOUNT)}
+          </Text>
+        </View>
+      </>
+    );
+  };
 
   const renderCustomerDetails = () => (
     <View style={styles.customerCard}>
       <View style={styles.customerHeader}>
-        <View style={styles.customerCheck}>
-          <Text style={styles.customerCheckText}>✓</Text>
+        <View style={styles.customerHeaderLeft}>
+          <View style={styles.customerCheck}>
+            <Text style={styles.customerCheckText}>✓</Text>
+          </View>
+
+          <Text style={styles.customerHeaderText}>Customer Verified</Text>
         </View>
 
-        <Text style={styles.customerHeaderText}>
-          Customer Verified
-        </Text>
+        <TouchableOpacity
+          onPress={handleChangeMeter}
+          disabled={loading}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.changeMeterText}>Change</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.customerRow}>
         <Text style={styles.customerLabel}>Customer Name</Text>
-        <Text style={styles.customerValue}>
-          {customerName}
-        </Text>
+        <Text style={styles.customerValue}>{customerName}</Text>
       </View>
 
       {customer?.address ? (
         <View style={styles.customerRow}>
           <Text style={styles.customerLabel}>Address</Text>
-          <Text style={styles.customerValue}>
-            {customer.address}
-          </Text>
+          <Text style={styles.customerValue}>{customer.address}</Text>
         </View>
       ) : null}
 
       <View style={styles.customerRow}>
         <Text style={styles.customerLabel}>Meter Number</Text>
-        <Text style={styles.customerValue}>
-          {meterNumber}
-        </Text>
+        <Text style={styles.customerValue}>{meterNumber}</Text>
       </View>
 
       <View style={styles.customerRow}>
         <Text style={styles.customerLabel}>Meter Type</Text>
-        <Text style={styles.customerValue}>
-          {meterType.toUpperCase()}
-        </Text>
+        <Text style={styles.customerValue}>{meterType.toUpperCase()}</Text>
       </View>
 
       <View style={styles.customerRow}>
         <Text style={styles.customerLabel}>Provider</Text>
-        <Text style={styles.customerValue}>
-          {selectedProvider?.name}
-        </Text>
+        <Text style={styles.customerValue}>{selectedProvider?.name}</Text>
       </View>
 
       <View style={styles.customerRow}>
         <Text style={styles.customerLabel}>Amount</Text>
         <Text style={styles.customerValue}>
-          {formatCurrency(numericAmount)}
+          {isAmountValid ? formatCurrency(numericAmount) : 'Not entered'}
         </Text>
       </View>
     </View>
@@ -965,21 +1051,15 @@ const updatedResult: ElectricityPaymentResult = {
           ['Meter Type', meterType.toUpperCase()],
         ].map(([label, value]) => (
           <View key={label} style={styles.confirmationRow}>
-            <Text style={styles.confirmationLabel}>
-              {label}
-            </Text>
-            <Text style={styles.confirmationValue}>
-              {value}
-            </Text>
+            <Text style={styles.confirmationLabel}>{label}</Text>
+            <Text style={styles.confirmationValue}>{value}</Text>
           </View>
         ))}
 
         {customer?.address ? (
           <View style={styles.confirmationRow}>
             <Text style={styles.confirmationLabel}>Address</Text>
-            <Text style={styles.confirmationValue}>
-              {customer.address}
-            </Text>
+            <Text style={styles.confirmationValue}>{customer.address}</Text>
           </View>
         ) : null}
 
@@ -1006,9 +1086,7 @@ const updatedResult: ElectricityPaymentResult = {
         disabled={loading}
         activeOpacity={0.8}
       >
-        <Text style={styles.payButtonText}>
-          Continue to PIN
-        </Text>
+        <Text style={styles.payButtonText}>Continue to PIN</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -1017,162 +1095,227 @@ const updatedResult: ElectricityPaymentResult = {
         disabled={loading}
         activeOpacity={0.8}
       >
-        <Text style={styles.cancelConfirmationText}>
-          Back to Details
-        </Text>
+        <Text style={styles.cancelConfirmationText}>Back to Details</Text>
       </TouchableOpacity>
     </View>
   );
 
-  const renderSuccess = () => (
-    <View style={styles.resultCard}>
-      <View style={styles.resultIcon}>
-        <Text style={styles.resultIconText}>✓</Text>
-      </View>
+  const renderSuccess = () => {
+    const waitingForToken =
+      meterType === 'prepaid' &&
+      !displayToken &&
+      !tokenRecoveryExhausted &&
+      !!paymentResult?.reference &&
+      !!onRequery;
 
-      <Text style={styles.resultTitle}>
-        {meterType === 'prepaid' && !displayToken
-          ? 'Payment Confirmed — Token Pending'
-          : 'Payment Successful'}
-      </Text>
-
-      <Text style={styles.resultDescription}>
-        {meterType === 'prepaid' && !displayToken
-          ? 'Your payment has been confirmed, but the electricity token has not yet been received from the provider. We are checking the original transaction.'
-          : 'Your electricity payment has been completed successfully.'}
-      </Text>
-
-      <View style={styles.resultDetails}>
-        <View style={styles.resultRow}>
-          <Text style={styles.resultLabel}>Amount</Text>
-          <Text style={styles.resultValue}>
-            {formatCurrency(numericAmount)}
-          </Text>
+    return (
+      <View style={styles.resultCard}>
+        <View style={styles.resultIcon}>
+          <Text style={styles.resultIconText}>✓</Text>
         </View>
 
-        <View style={styles.resultRow}>
-          <Text style={styles.resultLabel}>Provider</Text>
-          <Text style={styles.resultValue}>
-            {selectedProvider?.name}
-          </Text>
-        </View>
+        <Text style={styles.resultTitle}>
+          {meterType === 'prepaid' && !displayToken
+            ? 'Payment Confirmed — Token Pending'
+            : 'Payment Successful'}
+        </Text>
 
-        <View style={styles.resultRow}>
-          <Text style={styles.resultLabel}>Meter Number</Text>
-          <Text style={styles.resultValue}>
-            {meterNumber}
-          </Text>
-        </View>
+        <Text style={styles.resultDescription}>
+          {meterType === 'prepaid' && !displayToken
+            ? 'Your payment has been confirmed, but the electricity token has not yet been received from the provider.'
+            : 'Your electricity payment has been completed successfully.'}
+        </Text>
 
-        {paymentResult?.reference ? (
+        <View style={styles.resultDetails}>
           <View style={styles.resultRow}>
-            <Text style={styles.resultLabel}>Reference</Text>
+            <Text style={styles.resultLabel}>Amount</Text>
             <Text style={styles.resultValue}>
-              {paymentResult.reference}
+              {formatCurrency(numericAmount)}
             </Text>
           </View>
-        ) : null}
-      </View>
 
-      {meterType === 'prepaid' ? (
-        <View style={styles.tokenContainer}>
-          <Text style={styles.tokenTitle}>
-            ELECTRICITY TOKEN
-          </Text>
+          <View style={styles.resultRow}>
+            <Text style={styles.resultLabel}>Provider</Text>
+            <Text style={styles.resultValue}>{selectedProvider?.name}</Text>
+          </View>
 
-          {displayToken ? (
-            <>
-              <Text selectable style={styles.tokenValue}>
-                {displayToken}
+          <View style={styles.resultRow}>
+            <Text style={styles.resultLabel}>Meter Number</Text>
+            <Text style={styles.resultValue}>{meterNumber}</Text>
+          </View>
+
+          {paymentResult?.reference ? (
+            <View style={styles.resultRow}>
+              <Text style={styles.resultLabel}>Reference</Text>
+              <Text selectable style={styles.resultValue}>
+                {paymentResult.reference}
               </Text>
-
-              {paymentResult?.units ? (
-                <Text style={styles.tokenHint}>
-                  Units: {paymentResult.units}
-                </Text>
-              ) : null}
-
-              <Text style={styles.tokenHint}>
-                Keep this token safe and enter it into your meter.
-              </Text>
-            </>
-          ) : (
-            <Text style={styles.tokenHint}>
-              Your payment is confirmed, but the electricity token is still pending. We will continue checking the original transaction. Do not pay again for this meter until the token is recovered or support resolves the transaction.
-            </Text>
-          )}
+            </View>
+          ) : null}
         </View>
-      ) : null}
 
-     {(meterType !== 'prepaid' || !!displayToken) && (
-        <TouchableOpacity
-          style={styles.newPaymentButton}
-          onPress={handleNewPayment}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.newPaymentButtonText}>
-            Make Another Payment
-          </Text>
-        </TouchableOpacity>
-      )}
-    </View>
-  );
+        {meterType === 'prepaid' ? (
+          <View style={styles.tokenContainer}>
+            <Text style={styles.tokenTitle}>ELECTRICITY TOKEN</Text>
+
+            {displayToken ? (
+              <>
+                <Text selectable style={styles.tokenValue}>
+                  {displayToken}
+                </Text>
+
+                {paymentResult?.units ? (
+                  <Text style={styles.tokenHint}>
+                    Units: {paymentResult.units}
+                  </Text>
+                ) : null}
+
+                <Text style={styles.tokenHint}>
+                  Keep this token safe and enter it into your meter.
+                </Text>
+              </>
+            ) : (
+              <>
+                {waitingForToken && (
+                  <ActivityIndicator
+                    size="small"
+                    color={GREEN}
+                    style={styles.tokenSpinner}
+                  />
+                )}
+                <Text style={styles.tokenHint}>
+                  Your payment is confirmed, but the electricity token is
+                  still pending. Do not pay again for this meter until the
+                  token is recovered or support resolves the transaction.
+                </Text>
+              </>
+            )}
+          </View>
+        ) : null}
+
+        {meterType === 'prepaid' &&
+          !displayToken &&
+          !waitingForToken &&
+          !!onRequery &&
+          !!paymentResult?.reference && (
+            <TouchableOpacity
+              style={styles.manualCheckButton}
+              onPress={() => void handleRequery(false)}
+              disabled={requeryLoading}
+              activeOpacity={0.8}
+            >
+              {requeryLoading ? (
+                <ActivityIndicator size="small" color={DARK_GREEN} />
+              ) : (
+                <Text style={styles.manualCheckText}>
+                  Check Token Status
+                </Text>
+              )}
+            </TouchableOpacity>
+          )}
+
+        {meterType !== 'prepaid' || !!displayToken ? (
+          <TouchableOpacity
+            style={styles.newPaymentButton}
+            onPress={handleNewPayment}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.newPaymentButtonText}>
+              Make Another Payment
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          onBack && (
+            <TouchableOpacity
+              style={styles.cancelConfirmationButton}
+              onPress={onBack}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.cancelConfirmationText}>Close</Text>
+            </TouchableOpacity>
+          )
+        )}
+      </View>
+    );
+  };
+
   const renderPending = () => (
     <View style={styles.pendingCard}>
       <View style={styles.pendingIcon}>
         <Text style={styles.pendingIconText}>⏳</Text>
       </View>
 
-      <Text style={styles.pendingTitle}>
-        Payment Processing
-      </Text>
+      <Text style={styles.pendingTitle}>Payment Processing</Text>
 
       <Text style={styles.pendingDescription}>
-        Your electricity payment has been submitted, but the final status has not yet been confirmed.
+        {paymentResult?.message ||
+          'Your electricity payment has been submitted, but the final status has not yet been confirmed.'}
       </Text>
 
       <View style={styles.pendingNotice}>
         <Text style={styles.pendingNoticeText}>
-          Do not make another payment yet. Check the status of this original transaction before attempting another payment.
+          Do not make another payment yet. Check the status of this original
+          transaction before attempting another payment.
         </Text>
       </View>
 
       {paymentResult?.reference ? (
         <View style={styles.resultRow}>
           <Text style={styles.resultLabel}>Reference</Text>
-          <Text style={styles.resultValue}>
+          <Text selectable style={styles.resultValue}>
             {paymentResult.reference}
           </Text>
         </View>
       ) : null}
 
       {onRequery && paymentResult?.reference ? (
-        <View style={styles.automaticStatusContainer}>
-          <ActivityIndicator size="small" color={GREEN} />
-          <Text style={styles.automaticStatusText}>
-            {requeryLoading
-              ? 'Checking your payment status...'
-              : 'We are checking your payment status automatically. You do not need to tap anything.'}
-          </Text>
-        </View>
+        pendingRequeryExhausted ? (
+          <TouchableOpacity
+            style={styles.manualCheckButton}
+            onPress={() => {
+              pendingRequeryAttemptsRef.current = 0;
+              setPendingRequeryExhausted(false);
+              void handleRequery(false);
+            }}
+            disabled={requeryLoading}
+            activeOpacity={0.8}
+          >
+            {requeryLoading ? (
+              <ActivityIndicator size="small" color={DARK_GREEN} />
+            ) : (
+              <Text style={styles.manualCheckText}>
+                Check Payment Status
+              </Text>
+            )}
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.automaticStatusContainer}>
+            <ActivityIndicator size="small" color={GREEN} />
+            <Text style={styles.automaticStatusText}>
+              {requeryLoading
+                ? 'Checking your payment status...'
+                : 'We are checking your payment status automatically. You do not need to tap anything.'}
+            </Text>
+          </View>
+        )
       ) : (
         <Text style={styles.noRequeryText}>
-          Automatic payment status checking is unavailable at the moment. Your transaction reference has been saved. Please contact support before making another payment.
+          Automatic payment status checking is unavailable at the moment.
+          Please check your transaction history before making another payment.
         </Text>
       )}
 
-      <TouchableOpacity
-        style={styles.cancelConfirmationButton}
-        onPress={() => onBack?.()}
-        disabled={!onBack}
-        activeOpacity={0.8}
-        accessibilityRole="button"
-        accessibilityLabel="Close and return to dashboard"
-      >
-        <Text style={styles.cancelConfirmationText}>
-          Close
-        </Text>
-      </TouchableOpacity>
+      {onBack && (
+        <TouchableOpacity
+          style={styles.cancelConfirmationButton}
+          onPress={onBack}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Close and return to dashboard"
+        >
+          <Text style={styles.cancelConfirmationText}>Close</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -1182,9 +1325,7 @@ const updatedResult: ElectricityPaymentResult = {
         <Text style={styles.failedIconText}>!</Text>
       </View>
 
-      <Text style={styles.failedResultTitle}>
-        Payment Failed
-      </Text>
+      <Text style={styles.failedResultTitle}>Payment Failed</Text>
 
       <Text style={styles.pendingDescription}>
         {paymentResult?.message ||
@@ -1194,13 +1335,15 @@ const updatedResult: ElectricityPaymentResult = {
       {paymentResult?.refunded ? (
         <View style={styles.pendingNotice}>
           <Text style={styles.pendingNoticeText}>
-            Your wallet refund has been confirmed by the payment system. Check your wallet transaction history for the refund entry.
+            Your wallet refund has been confirmed by the payment system. Check
+            your wallet transaction history for the refund entry.
           </Text>
         </View>
       ) : (
         <View style={styles.pendingNotice}>
           <Text style={styles.pendingNoticeText}>
-            Please check your wallet and transaction history before making another payment.
+            Please check your wallet and transaction history before making
+            another payment.
           </Text>
         </View>
       )}
@@ -1208,7 +1351,7 @@ const updatedResult: ElectricityPaymentResult = {
       {paymentResult?.reference ? (
         <View style={styles.resultRow}>
           <Text style={styles.resultLabel}>Reference</Text>
-          <Text style={styles.resultValue}>
+          <Text selectable style={styles.resultValue}>
             {paymentResult.reference}
           </Text>
         </View>
@@ -1219,9 +1362,7 @@ const updatedResult: ElectricityPaymentResult = {
         onPress={handleNewPayment}
         activeOpacity={0.8}
       >
-        <Text style={styles.newPaymentButtonText}>
-          Done
-        </Text>
+        <Text style={styles.newPaymentButtonText}>Done</Text>
       </TouchableOpacity>
     </View>
   );
@@ -1229,125 +1370,147 @@ const updatedResult: ElectricityPaymentResult = {
   return (
     <>
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView
-          contentContainerStyle={styles.container}
-          keyboardShouldPersistTaps="handled"
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View style={styles.header}>
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={onBack}
-              disabled={!onBack || loading}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Back to dashboard"
-            >
-              <Text style={styles.backButtonText}>‹</Text>
-            </TouchableOpacity>
+          <ScrollView
+            contentContainerStyle={styles.container}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.header}>
+              {onBack && (
+                <TouchableOpacity
+                  style={styles.backButton}
+                  onPress={onBack}
+                  disabled={loading}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to dashboard"
+                >
+                  <Text style={styles.backButtonText}>‹</Text>
+                </TouchableOpacity>
+              )}
 
-            <View style={styles.headerIcon}>
-              <Text style={styles.headerIconText}>⚡</Text>
+              <View style={styles.headerIcon}>
+                <Text style={styles.headerIconText}>⚡</Text>
+              </View>
+
+              <View style={styles.headerTextContainer}>
+                <Text style={styles.title}>Electricity</Text>
+                <Text style={styles.subtitle}>
+                  {showConfirmation
+                    ? 'Review and authorize your payment'
+                    : 'Pay your electricity bill securely'}
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.headerTextContainer}>
-              <Text style={styles.title}>Electricity</Text>
-              <Text style={styles.subtitle}>
-                {showConfirmation
-                  ? 'Review and authorize your payment'
-                  : 'Pay your electricity bill securely'}
+            {status !== 'success' &&
+              status !== 'pending' &&
+              status !== 'failed' &&
+              !showConfirmation && (
+                <>
+                  {renderProviderDropdown()}
+                  {renderMeterType()}
+
+                  <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Meter Number</Text>
+
+                    <TextInput
+                      style={[
+                        styles.input,
+                        (loading || !!customer) && styles.disabledControl,
+                      ]}
+                      placeholder="Enter meter number"
+                      placeholderTextColor={MUTED}
+                      keyboardType="numeric"
+                      value={meterNumber}
+                      onChangeText={handleMeterNumberChange}
+                      editable={!loading && !customer}
+                      maxLength={20}
+                    />
+                  </View>
+
+                  {loading && !customer && (
+                    <View style={styles.verifyingRow}>
+                      <ActivityIndicator color={GREEN} size="small" />
+                      <Text style={styles.verifyingText}>
+                        Verifying meter details...
+                      </Text>
+                    </View>
+                  )}
+
+                  {!!verificationError && !loading && !customer && (
+                    <View style={styles.verificationErrorCard}>
+                      <Text style={styles.verificationErrorText}>
+                        {verificationError}
+                      </Text>
+
+                      <TouchableOpacity
+                        style={styles.retryVerifyButton}
+                        onPress={() => void handleContinue(true)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.retryVerifyText}>
+                          Retry Verification
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  {renderAmount()}
+
+                  {customer && (
+                    <>
+                      {renderCustomerDetails()}
+
+                      <TouchableOpacity
+                        style={styles.continueButton}
+                        onPress={handleProceedToConfirmation}
+                        disabled={loading}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.continueButtonText}>
+                          Continue to Confirmation
+                        </Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </>
+              )}
+
+            {showConfirmation &&
+              customer &&
+              status !== 'success' &&
+              status !== 'pending' &&
+              status !== 'failed' &&
+              renderConfirmation()}
+
+            {status === 'success' && paymentResult && renderSuccess()}
+
+            {status === 'pending' && renderPending()}
+
+            {status === 'failed' && paymentResult && renderFailed()}
+
+            <View style={styles.securityFooter}>
+              <Text style={styles.securityIcon}>🔒</Text>
+              <Text style={styles.securityText}>
+                Your payment is protected by ZENIMONIES security.
               </Text>
             </View>
-          </View>
-
-          {status !== 'success' &&
-            status !== 'pending' &&
-            status !== 'failed' &&
-            !showConfirmation && (
-              <>
-                {renderProviderDropdown()}
-                {renderMeterType()}
-
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>
-                    Meter Number
-                  </Text>
-
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Enter meter number"
-                    placeholderTextColor={MUTED}
-                    keyboardType="numeric"
-                    value={meterNumber}
-                    onChangeText={handleMeterNumberChange}
-                    editable={!loading && !customer}
-                    maxLength={20}
-                  />
-                </View>
-
-                {loading && !customer && (
-                  <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12}}>
-                    <ActivityIndicator color={GREEN} size="small" />
-                    <Text style={{marginLeft: 9, color: MUTED, fontSize: 13, fontWeight: '600'}}>
-                      Verifying meter details...
-                    </Text>
-                  </View>
-                )}
-
-                {renderAmount()}
-
-                {customer && (
-                  <>
-                    {renderCustomerDetails()}
-
-                    <TouchableOpacity
-                      style={styles.continueButton}
-                      onPress={() => {
-                        setShowConfirmation(true);
-                        setTransactionPin('');
-                      }}
-                      disabled={loading}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.continueButtonText}>
-                        Continue to Confirmation
-                      </Text>
-                    </TouchableOpacity>
-                  </>
-                )}
-
-              </>
-            )}
-
-      {showConfirmation &&
-  customer &&
-  status !== 'success' &&
-  status !== 'pending' &&
-  status !== 'failed' &&
-  renderConfirmation()}
-
-{status === 'success' &&
-  paymentResult &&
-  renderSuccess()}
-
-{status === 'pending' &&
-  renderPending()}
-
-{status === 'failed' &&
-  paymentResult &&
-  renderFailed()}
-          <View style={styles.securityFooter}>
-            <Text style={styles.securityIcon}>🔒</Text>
-            <Text style={styles.securityText}>
-              Your payment is protected by ZENIMONIES security.
-            </Text>
-          </View>
-        </ScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
 
       <Modal
         visible={pinVisible}
         animationType="slide"
         presentationStyle="fullScreen"
+        onShow={() => {
+          setTimeout(() => pinInputRef.current?.focus(), 100);
+        }}
         onRequestClose={() => {
           if (!loading) setPinVisible(false);
         }}
@@ -1364,7 +1527,7 @@ const updatedResult: ElectricityPaymentResult = {
               }}
               disabled={loading}
             >
-              <Text style={styles.pinBackText}>‹  Back</Text>
+              <Text style={styles.pinBackText}>‹ Back</Text>
             </TouchableOpacity>
 
             <View style={styles.pinContent}>
@@ -1389,13 +1552,12 @@ const updatedResult: ElectricityPaymentResult = {
                 activeOpacity={1}
                 onPress={() => pinInputRef.current?.focus()}
               >
-                {[0, 1, 2, 3].map(index => (
+                {[0, 1, 2, 3].map((index) => (
                   <View
                     key={index}
                     style={[
                       styles.pinBox,
-                      transactionPin.length > index &&
-                        styles.pinBoxFilled,
+                      transactionPin.length > index && styles.pinBoxFilled,
                     ]}
                   >
                     <Text style={styles.pinDot}>
@@ -1403,24 +1565,23 @@ const updatedResult: ElectricityPaymentResult = {
                     </Text>
                   </View>
                 ))}
-              </TouchableOpacity>
 
-              <TextInput
-                ref={pinInputRef}
-                value={transactionPin}
-                onChangeText={value =>
-                  setTransactionPin(
-                    value.replace(/\D/g, '').slice(0, 4),
-                  )
-                }
-                keyboardType="number-pad"
-                secureTextEntry
-                maxLength={4}
-                autoFocus
-                style={styles.hiddenPinInput}
-                caretHidden
-                editable={!loading}
-              />
+                <TextInput
+                  ref={pinInputRef}
+                  value={transactionPin}
+                  onChangeText={(value) =>
+                    setTransactionPin(value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  keyboardType="number-pad"
+                  secureTextEntry
+                  maxLength={4}
+                  autoFocus
+                  style={styles.hiddenPinInput}
+                  caretHidden
+                  contextMenuHidden
+                  editable={!loading}
+                />
+              </TouchableOpacity>
 
               <Text style={styles.pinScreenHint}>
                 Your PIN is securely used to authorize this payment.
@@ -1450,17 +1611,16 @@ const updatedResult: ElectricityPaymentResult = {
         visible={loading && status === 'paying'}
         transparent={false}
         animationType="fade"
+        onRequestClose={() => {}}
       >
         <SafeAreaView style={styles.processingScreen}>
           <ActivityIndicator size="large" color={GREEN} />
 
-          <Text style={styles.processingTitle}>
-            Processing Payment
-          </Text>
+          <Text style={styles.processingTitle}>Processing Payment</Text>
 
           <Text style={styles.processingText}>
-            Please wait while we process your electricity payment.
-            Do not close the app or make another payment.
+            Please wait while we process your electricity payment. Do not
+            close the app or make another payment.
           </Text>
         </SafeAreaView>
       </Modal>
@@ -1472,6 +1632,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: BACKGROUND,
+  },
+  flex: {
+    flex: 1,
   },
   container: {
     padding: 20,
@@ -1530,6 +1693,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: BLACK,
     marginBottom: 12,
+  },
+  disabledControl: {
+    opacity: 0.65,
   },
   providerDropdown: {
     minHeight: 64,
@@ -1711,6 +1877,47 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: BLACK,
   },
+  verifyingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  verifyingText: {
+    marginLeft: 9,
+    color: MUTED,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  verificationErrorCard: {
+    backgroundColor: '#FCEDEC',
+    borderWidth: 1,
+    borderColor: '#F5C2C0',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 18,
+  },
+  verificationErrorText: {
+    color: '#B42318',
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  retryVerifyButton: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: '#F5C2C0',
+  },
+  retryVerifyText: {
+    color: '#B42318',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   quickAmounts: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1796,7 +2003,12 @@ const styles = StyleSheet.create({
   customerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 16,
+  },
+  customerHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   customerCheck: {
     width: 26,
@@ -1816,6 +2028,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: DARK_GREEN,
+  },
+  changeMeterText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: GREEN,
   },
   customerRow: {
     flexDirection: 'row',
@@ -1965,6 +2182,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: DARK_GREEN,
   },
+  manualCheckButton: {
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: GREEN,
+    backgroundColor: '#EAF5DE',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    width: '100%',
+  },
+  manualCheckText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: DARK_GREEN,
+  },
   pinScreen: {
     flex: 1,
     backgroundColor: BACKGROUND,
@@ -2023,6 +2256,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 14,
+    position: 'relative',
   },
   pinBox: {
     width: 58,
@@ -2042,9 +2276,7 @@ const styles = StyleSheet.create({
     color: GREEN,
   },
   hiddenPinInput: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
+    ...StyleSheet.absoluteFillObject,
     opacity: 0,
   },
   pinScreenHint: {
@@ -2117,6 +2349,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: DARK_GREEN,
     marginBottom: 8,
+    textAlign: 'center',
   },
   resultDescription: {
     fontSize: 12,
@@ -2168,6 +2401,9 @@ const styles = StyleSheet.create({
     color: DARK_GREEN,
     marginBottom: 10,
   },
+  tokenSpinner: {
+    marginBottom: 8,
+  },
   tokenValue: {
     fontSize: 20,
     fontWeight: '900',
@@ -2180,6 +2416,7 @@ const styles = StyleSheet.create({
     color: MUTED,
     textAlign: 'center',
     marginTop: 10,
+    lineHeight: 17,
   },
   newPaymentButton: {
     width: '100%',
@@ -2247,10 +2484,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
-  requeryButton: {
-    marginTop: 4,
-    marginBottom: 4,
-  },
   automaticStatusContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2293,25 +2526,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#B42318',
     marginBottom: 8,
-  },
-  failedNotice: {
-    backgroundColor: WHITE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 20,
-  },
-  failedNoticeTitle: {
-    color: DARK_GREEN,
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 5,
-  },
-  failedNoticeText: {
-    color: MUTED,
-    fontSize: 12,
-    lineHeight: 18,
   },
   securityFooter: {
     flexDirection: 'row',
