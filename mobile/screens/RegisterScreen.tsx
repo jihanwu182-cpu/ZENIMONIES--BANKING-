@@ -1,13 +1,15 @@
-
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 
@@ -74,14 +76,15 @@ const normalizeNigerianPhone = (value: string): string => {
   let digits = value.replace(/\D/g, '');
 
   if (digits.startsWith('234')) {
-    digits = `0${digits.slice(3)}`;
-  }
-
-  if (digits.length === 10 && !digits.startsWith('0')) {
+    digits = digits.slice(3);
+    if (digits && !digits.startsWith('0')) {
+      digits = `0${digits}`;
+    }
+  } else if (digits.length === 10 && !digits.startsWith('0')) {
     digits = `0${digits}`;
   }
 
-  return digits;
+  return digits.slice(0, 11);
 };
 
 const isValidNigerianPhone = (value: string): boolean => {
@@ -89,10 +92,8 @@ const isValidNigerianPhone = (value: string): boolean => {
   return /^0[789]\d{9}$/.test(normalized);
 };
 
-const numericOnly = (
-  value: string,
-  maxLength: number
-): string => value.replace(/\D/g, '').slice(0, maxLength);
+const numericOnly = (value: string, maxLength: number): string =>
+  value.replace(/\D/g, '').slice(0, maxLength);
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error && error.message) {
@@ -133,6 +134,15 @@ export default function RegisterScreen({
   const [registrationCompleted, setRegistrationCompleted] =
     useState(false);
 
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // ============================================================
   // OTP RESEND COUNTDOWN
   // ============================================================
@@ -141,9 +151,7 @@ export default function RegisterScreen({
     if (resendSeconds <= 0) return;
 
     const timer = setTimeout(() => {
-      setResendSeconds(previous =>
-        Math.max(0, previous - 1)
-      );
+      setResendSeconds((previous) => Math.max(0, previous - 1));
     }, 1000);
 
     return () => clearTimeout(timer);
@@ -158,7 +166,6 @@ export default function RegisterScreen({
     body: Record<string, string>
   ) => {
     const controller = new AbortController();
-
     let timedOut = false;
 
     const timeout = setTimeout(() => {
@@ -177,10 +184,11 @@ export default function RegisterScreen({
         signal: controller.signal,
       });
 
+      const rawText = await response.text();
       let data: any = {};
 
       try {
-        data = await response.json();
+        data = rawText ? JSON.parse(rawText) : {};
       } catch {
         const error = new Error(
           'The server returned an invalid response. Please check your account before trying again.'
@@ -193,20 +201,21 @@ export default function RegisterScreen({
       if (!response.ok || data?.success !== true) {
         const error = new Error(
           data?.message ||
-          data?.error ||
-          `Request failed (${response.status}). Please try again.`
+            data?.error ||
+            `Request failed (${response.status}). Please try again.`
         ) as ApiError;
+
+        if (response.status >= 500) {
+          error.ambiguous = true;
+        }
 
         const retryAfter = Number(
           data?.retry_after_seconds ??
-          data?.retryAfter ??
-          data?.retry_after
+            data?.retryAfter ??
+            data?.retry_after
         );
 
-        if (
-          Number.isFinite(retryAfter) &&
-          retryAfter > 0
-        ) {
+        if (Number.isFinite(retryAfter) && retryAfter > 0) {
           error.retryAfter = retryAfter;
         }
 
@@ -226,9 +235,9 @@ export default function RegisterScreen({
 
       if (
         error instanceof TypeError ||
-        error?.message?.toLowerCase().includes(
-          'network request failed'
-        )
+        error?.message
+          ?.toLowerCase()
+          .includes('network request failed')
       ) {
         const networkError = new Error(
           'Unable to connect to ZENIMONIES. Check your internet connection.'
@@ -249,21 +258,18 @@ export default function RegisterScreen({
   // ============================================================
 
   const handleError = (error: unknown) => {
+    if (!isMountedRef.current) return;
+
     const apiError = error as ApiError;
 
     if (
       apiError?.retryAfter &&
       Number.isFinite(Number(apiError.retryAfter))
     ) {
-      setResendSeconds(
-        Math.max(0, Number(apiError.retryAfter))
-      );
+      setResendSeconds(Math.max(0, Number(apiError.retryAfter)));
     }
 
-    Alert.alert(
-      'Registration',
-      getErrorMessage(error)
-    );
+    Alert.alert('Registration', getErrorMessage(error));
   };
 
   // ============================================================
@@ -282,13 +288,14 @@ export default function RegisterScreen({
     }
 
     const cleanPhone = normalizeNigerianPhone(phone);
-
     setLoading(true);
 
     try {
       const data = await request('/registration/phone', {
         phone: cleanPhone,
       });
+
+      if (!isMountedRef.current) return;
 
       setPhone(cleanPhone);
       setPhoneVerified(false);
@@ -312,7 +319,9 @@ export default function RegisterScreen({
     } catch (error) {
       handleError(error);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -349,6 +358,8 @@ export default function RegisterScreen({
         otp: cleanOtp,
       });
 
+      if (!isMountedRef.current) return;
+
       setPhoneVerified(true);
       setOtp('');
       setResendSeconds(0);
@@ -361,7 +372,9 @@ export default function RegisterScreen({
     } catch (error) {
       handleError(error);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -375,10 +388,7 @@ export default function RegisterScreen({
     const cleanEmail = email.trim().toLowerCase();
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      Alert.alert(
-        'Invalid email',
-        'Please enter a valid email address.'
-      );
+      Alert.alert('Invalid email', 'Please enter a valid email address.');
       return;
     }
 
@@ -397,6 +407,8 @@ export default function RegisterScreen({
         phone: normalizeNigerianPhone(phone),
         email: cleanEmail,
       });
+
+      if (!isMountedRef.current) return;
 
       setEmail(cleanEmail);
       setEmailVerified(false);
@@ -418,7 +430,9 @@ export default function RegisterScreen({
     } catch (error) {
       handleError(error);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -464,6 +478,8 @@ export default function RegisterScreen({
         otp: cleanOtp,
       });
 
+      if (!isMountedRef.current) return;
+
       setEmailVerified(true);
       setOtp('');
       setResendSeconds(0);
@@ -476,7 +492,9 @@ export default function RegisterScreen({
     } catch (error) {
       handleError(error);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -485,11 +503,7 @@ export default function RegisterScreen({
   // ============================================================
 
   const resendCode = async () => {
-    if (
-      loading ||
-      registrationCompleted ||
-      resendSeconds > 0
-    ) {
+    if (loading || registrationCompleted || resendSeconds > 0) {
       return;
     }
 
@@ -517,6 +531,8 @@ export default function RegisterScreen({
 
       const data = await request(endpoint, body);
 
+      if (!isMountedRef.current) return;
+
       setResendSeconds(60);
       setOtp('');
 
@@ -536,7 +552,9 @@ export default function RegisterScreen({
     } catch (error) {
       handleError(error);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -559,10 +577,7 @@ export default function RegisterScreen({
     const cleanMiddleName = middleName.trim();
     const cleanSurname = surname.trim();
 
-    if (
-      cleanFirstName.length < 2 ||
-      cleanSurname.length < 2
-    ) {
+    if (cleanFirstName.length < 2 || cleanSurname.length < 2) {
       Alert.alert(
         'Name required',
         'Enter your first name and surname. Both must contain at least two characters.'
@@ -625,6 +640,8 @@ export default function RegisterScreen({
         password,
       });
 
+      if (!isMountedRef.current) return;
+
       // The backend has confirmed account creation.
       // Never submit account creation again from this screen.
       setRegistrationCompleted(true);
@@ -654,15 +671,15 @@ export default function RegisterScreen({
           {
             text: 'Continue',
             onPress: () => {
-              void onRegistrationSuccess(
-                registrationSession
-              );
+              void onRegistrationSuccess(registrationSession);
             },
           },
         ],
         { cancelable: false }
       );
     } catch (error) {
+      if (!isMountedRef.current) return;
+
       const apiError = error as ApiError;
 
       if (apiError?.ambiguous) {
@@ -689,7 +706,9 @@ export default function RegisterScreen({
         handleError(error);
       }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -702,6 +721,9 @@ export default function RegisterScreen({
 
     setOtp('');
     setResendSeconds(0);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
 
     switch (step) {
       case 'phoneOtp':
@@ -777,6 +799,8 @@ export default function RegisterScreen({
       secureTextEntry?: boolean;
       autoCapitalize?: 'none' | 'sentences' | 'words';
       maxLength?: number;
+      textContentType?: 'oneTimeCode' | 'none';
+      autoComplete?: 'sms-otp' | 'email' | 'off';
     } = {}
   ) => (
     <View style={styles.field}>
@@ -792,6 +816,8 @@ export default function RegisterScreen({
         secureTextEntry={options.secureTextEntry}
         autoCapitalize={options.autoCapitalize || 'sentences'}
         maxLength={options.maxLength}
+        textContentType={options.textContentType}
+        autoComplete={options.autoComplete}
         autoCorrect={false}
       />
     </View>
@@ -802,334 +828,374 @@ export default function RegisterScreen({
   // ============================================================
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor={colors.background}
+      />
+
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.header}>
-          <Text style={styles.brand}>ZENIMONIES</Text>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.header}>
+            <Text style={styles.brand}>ZENIMONIES</Text>
 
-          <Text style={styles.heading}>{heading}</Text>
+            <Text style={styles.heading}>{heading}</Text>
 
-          <Text style={styles.description}>
-            {description}
-          </Text>
-        </View>
-
-        {/* PROGRESS */}
-
-        <View style={styles.progressArea}>
-          <View style={styles.progressLabels}>
-            <Text style={styles.progressText}>
-              STEP {stepNumber} OF 5
-            </Text>
-
-            <Text style={styles.progressText}>
-              {stepNumber * 20}%
-            </Text>
+            <Text style={styles.description}>{description}</Text>
           </View>
 
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${stepNumber * 20}%` },
-              ]}
-            />
+          {/* PROGRESS */}
+
+          <View style={styles.progressArea}>
+            <View style={styles.progressLabels}>
+              <Text style={styles.progressText}>
+                STEP {stepNumber} OF 5
+              </Text>
+
+              <Text style={styles.progressText}>
+                {stepNumber * 20}%
+              </Text>
+            </View>
+
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  { width: `${stepNumber * 20}%` },
+                ]}
+              />
+            </View>
+
+            <View style={styles.steps}>
+              {[
+                'Phone',
+                'Phone OTP',
+                'Email',
+                'Email OTP',
+                'Profile',
+              ].map((item, index) => (
+                <View key={item} style={styles.stepItem}>
+                  <View
+                    style={[
+                      styles.stepDot,
+                      index < stepNumber && styles.stepDotActive,
+                    ]}
+                  />
+
+                  <Text
+                    style={[
+                      styles.stepLabel,
+                      index < stepNumber && styles.stepLabelActive,
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                </View>
+              ))}
+            </View>
           </View>
 
-          <View style={styles.steps}>
-            {[
-              'Phone',
-              'Phone OTP',
-              'Email',
-              'Email OTP',
-              'Profile',
-            ].map((item, index) => (
-              <View key={item} style={styles.stepItem}>
-                <View
-                  style={[
-                    styles.stepDot,
-                    index < stepNumber &&
-                      styles.stepDotActive,
-                  ]}
+          {/* FORM */}
+
+          <View style={styles.form}>
+            {step === 'phone' && (
+              <>
+                {renderField(
+                  'Nigerian phone number',
+                  phone,
+                  setPhone,
+                  '08012345678',
+                  {
+                    keyboardType: 'phone-pad',
+                    maxLength: 20,
+                  }
+                )}
+
+                <Text style={styles.note}>
+                  We will send a one-time verification code to this
+                  number.
+                </Text>
+
+                <PrimaryButton
+                  title="Send verification code"
+                  onPress={startPhoneVerification}
+                  loading={loading}
+                />
+              </>
+            )}
+
+            {step === 'phoneOtp' && (
+              <>
+                <View style={styles.verifiedInfo}>
+                  <Text style={styles.verifiedText}>
+                    Verifying: {phone}
+                  </Text>
+                </View>
+
+                {renderField(
+                  'Six-digit phone code',
+                  otp,
+                  (value) => setOtp(numericOnly(value, OTP_LENGTH)),
+                  '000000',
+                  {
+                    keyboardType: 'number-pad',
+                    maxLength: OTP_LENGTH,
+                    textContentType: 'oneTimeCode',
+                    autoComplete: 'sms-otp',
+                  }
+                )}
+
+                <PrimaryButton
+                  title="Verify phone number"
+                  onPress={verifyPhone}
+                  loading={loading}
                 />
 
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    index < stepNumber &&
-                      styles.stepLabelActive,
-                  ]}
-                >
-                  {item}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* FORM */}
-
-        <View style={styles.form}>
-          {step === 'phone' && (
-            <>
-              {renderField(
-                'Nigerian phone number',
-                phone,
-                setPhone,
-                '08012345678',
-                {
-                  keyboardType: 'phone-pad',
-                  maxLength: 15,
-                }
-              )}
-
-              <Text style={styles.note}>
-                We will send a one-time verification code to this number.
-              </Text>
-
-              <PrimaryButton
-                title="Send verification code"
-                onPress={startPhoneVerification}
-                loading={loading}
-              />
-            </>
-          )}
-
-          {step === 'phoneOtp' && (
-            <>
-              <View style={styles.verifiedInfo}>
-                <Text style={styles.verifiedText}>
-                  Verifying: {phone}
-                </Text>
-              </View>
-
-              {renderField(
-                'Six-digit phone code',
-                otp,
-                value => setOtp(numericOnly(value, OTP_LENGTH)),
-                '000000',
-                {
-                  keyboardType: 'number-pad',
-                  maxLength: OTP_LENGTH,
-                }
-              )}
-
-              <PrimaryButton
-                title="Verify phone number"
-                onPress={verifyPhone}
-                loading={loading}
-              />
-
-              <Text style={styles.resend}>
-                Didn't receive a code?
-                {' '}
-                {resendSeconds > 0
-                  ? `Resend in ${resendSeconds}s`
-                  : ''}
-              </Text>
-
-              {resendSeconds === 0 && (
-                <Text
-                  style={styles.link}
-                  onPress={resendCode}
-                >
-                  Resend verification code
-                </Text>
-              )}
-            </>
-          )}
-
-          {step === 'email' && (
-            <>
-              <View style={styles.verifiedInfo}>
-                <Text style={styles.verifiedText}>
-                  ✓ Phone number verified
-                </Text>
-              </View>
-
-              {renderField(
-                'Email address',
-                email,
-                setEmail,
-                'you@example.com',
-                {
-                  keyboardType: 'email-address',
-                  autoCapitalize: 'none',
-                  maxLength: 254,
-                }
-              )}
-
-              <Text style={styles.note}>
-                Your email will be used for account notifications and security verification.
-              </Text>
-
-              <PrimaryButton
-                title="Send email verification code"
-                onPress={startEmailVerification}
-                loading={loading}
-              />
-            </>
-          )}
-
-          {step === 'emailOtp' && (
-            <>
-              <View style={styles.verifiedInfo}>
-                <Text style={styles.verifiedText}>
-                  ✓ Phone verified: {phone}
+                <Text style={styles.resend}>
+                  Didn't receive a code?{' '}
+                  {resendSeconds > 0
+                    ? `Resend in ${resendSeconds}s`
+                    : ''}
                 </Text>
 
-                <Text style={styles.verifiedText}>
-                  Email: {email}
+                {resendSeconds === 0 && (
+                  <TouchableOpacity
+                    style={styles.linkButton}
+                    onPress={resendCode}
+                    disabled={loading}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.link,
+                        loading && styles.disabledLink,
+                      ]}
+                    >
+                      Resend verification code
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+
+            {step === 'email' && (
+              <>
+                <View style={styles.verifiedInfo}>
+                  <Text style={styles.verifiedText}>
+                    ✓ Phone number verified
+                  </Text>
+                </View>
+
+                {renderField(
+                  'Email address',
+                  email,
+                  setEmail,
+                  'you@example.com',
+                  {
+                    keyboardType: 'email-address',
+                    autoCapitalize: 'none',
+                    maxLength: 254,
+                    autoComplete: 'email',
+                  }
+                )}
+
+                <Text style={styles.note}>
+                  Your email will be used for account notifications and
+                  security verification.
                 </Text>
-              </View>
 
-              {renderField(
-                'Six-digit email code',
-                otp,
-                value => setOtp(numericOnly(value, OTP_LENGTH)),
-                '000000',
-                {
-                  keyboardType: 'number-pad',
-                  maxLength: OTP_LENGTH,
-                }
-              )}
+                <PrimaryButton
+                  title="Send email verification code"
+                  onPress={startEmailVerification}
+                  loading={loading}
+                />
+              </>
+            )}
 
-              <PrimaryButton
-                title="Verify email address"
-                onPress={verifyEmail}
-                loading={loading}
-              />
+            {step === 'emailOtp' && (
+              <>
+                <View style={styles.verifiedInfo}>
+                  <Text style={styles.verifiedText}>
+                    ✓ Phone verified: {phone}
+                  </Text>
 
-              <Text style={styles.resend}>
-                Didn't receive a code?
-                {' '}
-                {resendSeconds > 0
-                  ? `Resend in ${resendSeconds}s`
-                  : ''}
-              </Text>
+                  <Text style={styles.verifiedText}>
+                    Email: {email}
+                  </Text>
+                </View>
 
-              {resendSeconds === 0 && (
-                <Text
-                  style={styles.link}
-                  onPress={resendCode}
-                >
-                  Resend email code
-                </Text>
-              )}
-            </>
-          )}
+                {renderField(
+                  'Six-digit email code',
+                  otp,
+                  (value) => setOtp(numericOnly(value, OTP_LENGTH)),
+                  '000000',
+                  {
+                    keyboardType: 'number-pad',
+                    maxLength: OTP_LENGTH,
+                    textContentType: 'oneTimeCode',
+                  }
+                )}
 
-          {step === 'profile' && (
-            <>
-              <View style={styles.verifiedInfo}>
-                <Text style={styles.verifiedText}>
-                  ✓ Phone verified
-                </Text>
-
-                <Text style={styles.verifiedText}>
-                  ✓ Email verified
-                </Text>
-              </View>
-
-              {renderField(
-                'First name',
-                firstName,
-                setFirstName,
-                'Enter your first name',
-                { maxLength: 100 }
-              )}
-
-              {renderField(
-                'Middle name (optional)',
-                middleName,
-                setMiddleName,
-                'Enter your middle name',
-                { maxLength: 100 }
-              )}
-
-              {renderField(
-                'Surname',
-                surname,
-                setSurname,
-                'Enter your surname',
-                { maxLength: 100 }
-              )}
-
-              <View style={styles.field}>
-                <Text style={styles.label}>Password</Text>
-
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Create a secure password"
-                  placeholderTextColor={colors.textMuted}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  maxLength={128}
+                <PrimaryButton
+                  title="Verify email address"
+                  onPress={verifyEmail}
+                  loading={loading}
                 />
 
-                <Text
-                  style={styles.link}
-                  onPress={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword
-                    ? 'Hide password'
-                    : 'Show password'}
+                <Text style={styles.resend}>
+                  Didn't receive a code?{' '}
+                  {resendSeconds > 0
+                    ? `Resend in ${resendSeconds}s`
+                    : ''}
                 </Text>
-              </View>
 
-              {renderField(
-                'Confirm password',
-                confirmPassword,
-                setConfirmPassword,
-                'Enter your password again',
-                {
-                  secureTextEntry: !showPassword,
-                  autoCapitalize: 'none',
-                  maxLength: 128,
-                }
-              )}
+                {resendSeconds === 0 && (
+                  <TouchableOpacity
+                    style={styles.linkButton}
+                    onPress={resendCode}
+                    disabled={loading}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.link,
+                        loading && styles.disabledLink,
+                      ]}
+                    >
+                      Resend email code
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
 
-              <Text style={styles.note}>
-                Your personal account will be created in Nigerian Naira (NGN).
-                You can complete additional identity verification from your profile.
-              </Text>
+            {step === 'profile' && (
+              <>
+                <View style={styles.verifiedInfo}>
+                  <Text style={styles.verifiedText}>
+                    ✓ Phone verified
+                  </Text>
 
-              <PrimaryButton
-                title="Create my account"
-                onPress={completeRegistration}
-                loading={loading}
-              />
-            </>
-          )}
+                  <Text style={styles.verifiedText}>
+                    ✓ Email verified
+                  </Text>
+                </View>
 
-          {step !== 'phone' && (
-            <Text
-              style={[
-                styles.link,
-                loading && styles.disabledLink,
-              ]}
-              onPress={goBack}
-            >
-              ← Go back
+                {renderField(
+                  'First name',
+                  firstName,
+                  setFirstName,
+                  'Enter your first name',
+                  { maxLength: 100 }
+                )}
+
+                {renderField(
+                  'Middle name (optional)',
+                  middleName,
+                  setMiddleName,
+                  'Enter your middle name',
+                  { maxLength: 100 }
+                )}
+
+                {renderField(
+                  'Surname',
+                  surname,
+                  setSurname,
+                  'Enter your surname',
+                  { maxLength: 100 }
+                )}
+
+                <View style={styles.field}>
+                  <Text style={styles.label}>Password</Text>
+
+                  <TextInput
+                    style={styles.input}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Create a secure password"
+                    placeholderTextColor={colors.textMuted}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={128}
+                  />
+
+                  <TouchableOpacity
+                    style={styles.linkButton}
+                    onPress={() => setShowPassword(!showPassword)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.link}>
+                      {showPassword
+                        ? 'Hide password'
+                        : 'Show password'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {renderField(
+                  'Confirm password',
+                  confirmPassword,
+                  setConfirmPassword,
+                  'Enter your password again',
+                  {
+                    secureTextEntry: !showPassword,
+                    autoCapitalize: 'none',
+                    maxLength: 128,
+                  }
+                )}
+
+                <Text style={styles.note}>
+                  Your personal account will be created in Nigerian
+                  Naira (NGN). You can complete additional identity
+                  verification from your profile.
+                </Text>
+
+                <PrimaryButton
+                  title="Create my account"
+                  onPress={completeRegistration}
+                  loading={loading}
+                />
+              </>
+            )}
+
+            {step !== 'phone' && (
+              <TouchableOpacity
+                style={styles.linkButton}
+                onPress={goBack}
+                disabled={loading || registrationCompleted}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+              >
+                <Text
+                  style={[
+                    styles.link,
+                    (loading || registrationCompleted) &&
+                      styles.disabledLink,
+                  ]}
+                >
+                  ← Go back
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <Text style={styles.securityNote}>
+              SECURE REGISTRATION • ZENIMONIES
             </Text>
-          )}
-
-          <Text style={styles.securityNote}>
-            SECURE REGISTRATION • ZENIMONIES
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -1138,6 +1204,10 @@ export default function RegisterScreen({
 // ============================================================
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1145,7 +1215,7 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     paddingHorizontal: 25,
-    paddingTop: 35,
+    paddingTop: 24,
     paddingBottom: 40,
   },
   header: {
@@ -1156,7 +1226,7 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: '900',
     letterSpacing: 2,
-    marginBottom: 30,
+    marginBottom: 24,
   },
   heading: {
     fontSize: 29,
@@ -1266,12 +1336,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
   },
+  linkButton: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
   link: {
     color: colors.primary,
     fontSize: 13,
     fontWeight: '800',
     textAlign: 'center',
-    paddingVertical: 5,
   },
   disabledLink: {
     opacity: 0.4,
