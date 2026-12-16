@@ -9,7 +9,7 @@ if (!rootElement) {
   throw new Error('Root element not found');
 }
 
-if (rootElement.hasChildNodes()) {
+if (rootElement.innerHTML.trim().length > 0) {
   hydrateRoot(
     rootElement,
     <React.StrictMode>
