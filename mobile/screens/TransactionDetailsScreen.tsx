@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -9,10 +11,12 @@ import {
 import { useTheme } from '../theme/ThemeContext';
 import { getColors } from '../theme/colors';
 import TransactionReceiptScreen from './TransactionReceiptScreen';
+
 // ======================================================
 // ZENIMONIES BANKING — TRANSACTION DETAILS
 // Theme-aware Light / Dark appearance
 // ======================================================
+
 type Transaction = {
   id: string;
   title: string;
@@ -36,54 +40,107 @@ type Transaction = {
   customerNumber?: string;
   electricityToken?: string;
 };
+
 type Props = {
   transaction: Transaction;
   onBack: () => void;
 };
+
+type DetailItem = {
+  label: string;
+  value?: string;
+};
+
+type DetailRowProps = {
+  label: string;
+  value: string;
+  last?: boolean;
+  styles: ReturnType<typeof createStyles>;
+};
+
+const DetailRow: React.FC<DetailRowProps> = ({
+  label,
+  value,
+  last = false,
+  styles,
+}) => (
+  <View style={[styles.detailRow, last && styles.lastDetailRow]}>
+    <Text style={styles.detailLabel}>{label}</Text>
+    <Text selectable style={styles.detailValue}>
+      {value}
+    </Text>
+  </View>
+);
+
 export default function TransactionDetailsScreen({
   transaction,
   onBack,
 }: Props) {
   const { colors, mode } = useTheme();
-  const styles = createStyles(colors, mode === 'dark');
+  const isDark = mode === 'dark';
+
+  const styles = useMemo(
+    () => createStyles(colors, isDark),
+    [colors, isDark]
+  );
+
   const [showReceipt, setShowReceipt] = useState(false);
+
   const isCredit = transaction.type === 'credit';
-  const status = (
-    transaction.status || 'Unknown'
-  ).toLowerCase();
+  const cleanedAmount = String(transaction.amount || '')
+    .trim()
+    .replace(/^[+-]\s*/, '');
+
+  const status = (transaction.status || 'Unknown').toLowerCase();
+
   const statusColor =
-    status.includes('success') ||
-    status.includes('completed')
+    status.includes('success') || status.includes('completed')
       ? colors.success
       : status.includes('pending') ||
-          status.includes('processing')
+          status.includes('processing') ||
+          status.includes('queued') ||
+          status.includes('initiated')
         ? colors.warning
         : status.includes('failed') ||
-            status.includes('reversed')
+            status.includes('reversed') ||
+            status.includes('refunded') ||
+            status.includes('declined')
           ? colors.error
           : colors.textSecondary;
-  const DetailRow = ({
-    label,
-    value,
-  }: {
-    label: string;
-    value?: string;
-  }) => {
-    if (!value) return null;
+
+  const statusBadgeBg = /^#[0-9A-Fa-f]{6}$/.test(statusColor)
+    ? `${statusColor}18`
+    : colors.surfaceSecondary;
+
+  const renderSectionCard = (title: string, items: DetailItem[]) => {
+    const visibleItems = items.filter(
+      (item): item is { label: string; value: string } =>
+        Boolean(item.value && String(item.value).trim() !== '')
+    );
+
+    if (visibleItems.length === 0) return null;
+
     return (
-      <View style={styles.detailRow}>
-        <Text style={styles.detailLabel}>
-          {label}
-        </Text>
-        <Text style={styles.detailValue}>
-          {value}
-        </Text>
+      <View style={styles.detailsCard}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+
+        {visibleItems.map((item, index) => (
+          <DetailRow
+            key={item.label}
+            label={item.label}
+            value={item.value}
+            last={index === visibleItems.length - 1}
+            styles={styles}
+          />
+        ))}
       </View>
     );
   };
+
   // ====================================================
   // OPEN TRANSACTION RECEIPT
   // ====================================================
+
   if (showReceipt) {
     return (
       <TransactionReceiptScreen
@@ -92,8 +149,14 @@ export default function TransactionDetailsScreen({
       />
     );
   }
+
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.surface}
+      />
+
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
@@ -103,11 +166,12 @@ export default function TransactionDetailsScreen({
         >
           <Text style={styles.backArrow}>‹</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          Transaction Details
-        </Text>
+
+        <Text style={styles.headerTitle}>Transaction Details</Text>
+
         <View style={styles.headerSpacer} />
       </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
@@ -116,44 +180,42 @@ export default function TransactionDetailsScreen({
           <View
             style={[
               styles.directionIcon,
-              isCredit
-                ? styles.creditBackground
-                : styles.debitBackground,
+              isCredit ? styles.creditBackground : styles.debitBackground,
             ]}
           >
             <Text
               style={[
                 styles.directionIconText,
                 {
-                  color: isCredit
-                    ? colors.success
-                    : colors.error,
+                  color: isCredit ? colors.success : colors.error,
                 },
               ]}
             >
               {isCredit ? '↓' : '↑'}
             </Text>
           </View>
+
           <Text style={styles.transactionTitle}>
             {transaction.title}
           </Text>
+
           <Text
+            selectable
             style={[
               styles.amount,
               {
-                color: isCredit
-                  ? colors.success
-                  : colors.text,
+                color: isCredit ? colors.success : colors.text,
               },
             ]}
           >
             {isCredit ? '+' : '-'}
-            {transaction.amount}
+            {cleanedAmount}
           </Text>
+
           <View
             style={[
               styles.statusBadge,
-              { backgroundColor: `${statusColor}18` },
+              { backgroundColor: statusBadgeBg },
             ]}
           >
             <View
@@ -162,138 +224,79 @@ export default function TransactionDetailsScreen({
                 { backgroundColor: statusColor },
               ]}
             />
-            <Text
-              style={[
-                styles.statusText,
-                { color: statusColor },
-              ]}
-            >
+            <Text style={[styles.statusText, { color: statusColor }]}>
               {transaction.status || 'Unknown'}
             </Text>
           </View>
-          <Text style={styles.dateText}>
-            {transaction.date}
-          </Text>
+
+          <Text style={styles.dateText}>{transaction.date}</Text>
         </View>
-        <View style={styles.detailsCard}>
-          <Text style={styles.sectionTitle}>
-            Transaction information
-          </Text>
-          <DetailRow
-            label="Transaction ID"
-            value={transaction.id}
-          />
-          <DetailRow
-            label="Transaction type"
-            value={transaction.transactionType}
-          />
-          <DetailRow
-            label="Description"
-            value={transaction.description}
-          />
-          <DetailRow
-            label="Currency"
-            value={transaction.currency || 'NGN'}
-          />
-          <DetailRow
-            label="Transaction fee"
-            value={transaction.fee}
-          />
-          <DetailRow
-            label="Total debit"
-            value={transaction.totalDebit}
-          />
-        </View>
-        {(transaction.senderName ||
-          transaction.recipientName ||
-          transaction.recipientAccount ||
-          transaction.recipientBank) && (
-          <View style={styles.detailsCard}>
-            <Text style={styles.sectionTitle}>
-              Transfer information
-            </Text>
-            <DetailRow
-              label="Sender"
-              value={transaction.senderName}
-            />
-            <DetailRow
-              label="Sender account"
-              value={transaction.senderAccount}
-            />
-            <DetailRow
-              label="Recipient"
-              value={transaction.recipientName}
-            />
-            <DetailRow
-              label="Recipient account"
-              value={transaction.recipientAccount}
-            />
-            <DetailRow
-              label="Recipient bank"
-              value={transaction.recipientBank}
-            />
-          </View>
-        )}
-        {(transaction.provider ||
-          transaction.phone ||
-          transaction.customerNumber ||
-          transaction.electricityToken) && (
-          <View style={styles.detailsCard}>
-            <Text style={styles.sectionTitle}>
-              Payment information
-            </Text>
-            <DetailRow
-              label="Service provider"
-              value={transaction.provider}
-            />
-            <DetailRow
-              label="Phone number"
-              value={transaction.phone}
-            />
-            <DetailRow
-              label="Customer number"
-              value={transaction.customerNumber}
-            />
-            <DetailRow
-              label="Electricity token"
-              value={transaction.electricityToken}
-            />
-          </View>
-        )}
+
+        {renderSectionCard('Transaction information', [
+          { label: 'Transaction ID', value: transaction.id },
+          { label: 'Reference', value: transaction.reference },
+          { label: 'Transaction type', value: transaction.transactionType },
+          { label: 'Description', value: transaction.description },
+          { label: 'Currency', value: transaction.currency || 'NGN' },
+          { label: 'Transaction fee', value: transaction.fee },
+          { label: 'Total debit', value: transaction.totalDebit },
+        ])}
+
+        {renderSectionCard('Transfer information', [
+          { label: 'Sender', value: transaction.senderName },
+          { label: 'Sender account', value: transaction.senderAccount },
+          { label: 'Recipient', value: transaction.recipientName },
+          {
+            label: 'Recipient account',
+            value: transaction.recipientAccount,
+          },
+          { label: 'Recipient bank', value: transaction.recipientBank },
+        ])}
+
+        {renderSectionCard('Payment information', [
+          { label: 'Service provider', value: transaction.provider },
+          { label: 'Phone number', value: transaction.phone },
+          { label: 'Customer number', value: transaction.customerNumber },
+          {
+            label: 'Electricity token',
+            value: transaction.electricityToken,
+          },
+        ])}
+
         <View style={styles.receiptNote}>
           <Text style={styles.receiptNoteTitle}>
             ZENIMONIES transaction record
           </Text>
           <Text style={styles.receiptNoteText}>
-            Keep this transaction information for your
-            personal records. Transaction details are
-            displayed from the information available
-            on your ZENIMONIES account.
+            Keep this transaction information for your personal records.
+            Transaction details are displayed from the information
+            available on your ZENIMONIES account.
           </Text>
         </View>
+
         <TouchableOpacity
           style={styles.receiptButton}
           onPress={() => setShowReceipt(true)}
           activeOpacity={0.85}
           accessibilityRole="button"
+          accessibilityLabel="View transaction receipt"
         >
-          <Text style={styles.receiptButtonIcon}>
-            ▤
-          </Text>
+          <Text style={styles.receiptButtonIcon}>▤</Text>
           <Text style={styles.receiptButtonText}>
             View Transaction Receipt
           </Text>
         </TouchableOpacity>
-        <Text style={styles.footer}>
-          ZENIMONIES BANKING
-        </Text>
+
+        <Text style={styles.footer}>ZENIMONIES BANKING</Text>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
+
 // ======================================================
 // THEME-AWARE STYLES
 // ======================================================
+
 const createStyles = (
   colors: ReturnType<typeof getColors>,
   isDark: boolean
@@ -419,6 +422,10 @@ const createStyles = (
       paddingVertical: 12,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
+    },
+    lastDetailRow: {
+      borderBottomWidth: 0,
+      paddingBottom: 2,
     },
     detailLabel: {
       fontSize: 11,
