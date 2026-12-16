@@ -231,7 +231,7 @@ const PrivacyPolicy: React.FC = () => {
             support@zenimonies.com
           </a>
           <br />
-          Registered Office: No. 8, 3Brimoh Bello Street, Benin City, Edo State, Nigeria.
+          Registered Office: No. 8, Brimoh Bello Street, Benin City, Edo State, Nigeria.
         </div>
       </main>
 
