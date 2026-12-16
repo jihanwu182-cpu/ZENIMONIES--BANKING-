@@ -868,7 +868,7 @@ const AppRouter: React.FC = () => {
 
   // ==========================================================
   // PUBLIC ZENIMONIES CORPORATE WEBSITE
-  // Outside SessionGuard so AWS reviewers and visitors can access
+  // Outside SessionGuard so visitors and reviewers can access
   // without logging in.
   // ==========================================================
 
