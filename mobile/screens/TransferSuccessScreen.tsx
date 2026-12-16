@@ -1,12 +1,14 @@
-
 import React from 'react';
 import {
-  View,
+  Alert,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  Share,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  Share,
+  View,
 } from 'react-native';
 
 export type TransferSuccessScreenProps = {
@@ -19,6 +21,7 @@ export type TransferSuccessScreenProps = {
   processedAt?: string;
   receivedAt?: string;
   onDone: () => void;
+  onHelp?: () => void;
 };
 
 const GREEN = '#07803F';
@@ -26,6 +29,50 @@ const BLACK = '#172018';
 const MUTED = '#858B83';
 const WHITE = '#FFFFFF';
 const BORDER = '#E1E5E1';
+
+const formatAmount = (value: number | string): string => {
+  const cleaned = String(value ?? 0)
+    .replace(/[₦,\s]/g, '')
+    .trim();
+  const parsed = Number(cleaned);
+  const safeValue = Number.isFinite(parsed) ? parsed : 0;
+
+  return `₦${safeValue.toLocaleString('en-NG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+const formatDate = (value?: string): string => {
+  if (!value) return 'Transaction completed';
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return value;
+
+  return date.toLocaleString('en-NG', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+const formatTime = (value?: string): string | null => {
+  if (!value) return null;
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return null;
+
+  return date.toLocaleTimeString('en-NG', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+};
 
 export default function TransferSuccessScreen({
   amount,
@@ -37,44 +84,8 @@ export default function TransferSuccessScreen({
   processedAt,
   receivedAt,
   onDone,
+  onHelp,
 }: TransferSuccessScreenProps) {
-  const formatAmount = (value: number | string) =>
-    `₦${Number(value).toLocaleString('en-NG', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-
-  const formatDate = (value?: string) => {
-    if (!value) return 'Transaction completed';
-
-    const date = new Date(value);
-
-    if (isNaN(date.getTime())) return value;
-
-    return date.toLocaleString('en-NG', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
-  const formatTime = (value?: string) => {
-    if (!value) return null;
-
-    const date = new Date(value);
-
-    if (isNaN(date.getTime())) return null;
-
-    return date.toLocaleTimeString('en-NG', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    });
-  };
-
   const initiatedTime = formatTime(initiatedAt);
   const processedTime = formatTime(processedAt);
   const receivedTime = formatTime(receivedAt);
@@ -104,6 +115,20 @@ export default function TransferSuccessScreen({
     }
   };
 
+  const handleHelp = () => {
+    if (onHelp) {
+      onHelp();
+      return;
+    }
+
+    Alert.alert(
+      'Need Help?',
+      transactionReference
+        ? `If you need assistance with this transfer, go to Settings → Feedback and Suggestions and include your reference:\n\n${transactionReference}`
+        : 'If you need assistance with this transfer, please go to Settings → Feedback and Suggestions to contact ZENIMONIES Customer Care.'
+    );
+  };
+
   const isInternal = transferType === 'internal';
 
   const timeline = [
@@ -124,7 +149,9 @@ export default function TransferSuccessScreen({
   ];
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor={WHITE} />
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -132,7 +159,15 @@ export default function TransferSuccessScreen({
         {/* Help */}
         <View style={styles.topRow}>
           <View />
-          <Text style={styles.helpText}>Need Help?</Text>
+          <TouchableOpacity
+            onPress={handleHelp}
+            activeOpacity={0.7}
+            style={styles.helpButton}
+            accessibilityRole="button"
+            accessibilityLabel="Need help with this transfer"
+          >
+            <Text style={styles.helpText}>Need Help?</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Success icon */}
@@ -154,7 +189,7 @@ export default function TransferSuccessScreen({
 
         {/* Receipt */}
         <View style={styles.receiptCard}>
-          <Text style={styles.receiptAmount}>
+          <Text selectable style={styles.receiptAmount}>
             {formatAmount(amount)}
           </Text>
 
@@ -183,14 +218,10 @@ export default function TransferSuccessScreen({
                   <Text style={styles.progressCheck}>✓</Text>
                 </View>
 
-                <Text style={styles.progressLabel}>
-                  {item.label}
-                </Text>
+                <Text style={styles.progressLabel}>{item.label}</Text>
 
                 {item.time && (
-                  <Text style={styles.progressTime}>
-                    {item.time}
-                  </Text>
+                  <Text style={styles.progressTime}>{item.time}</Text>
                 )}
               </View>
             ))}
@@ -202,7 +233,7 @@ export default function TransferSuccessScreen({
               <Text style={styles.referenceLabel}>
                 Transaction Reference
               </Text>
-              <Text style={styles.referenceValue}>
+              <Text selectable style={styles.referenceValue}>
                 {transactionReference}
               </Text>
             </View>
@@ -215,6 +246,8 @@ export default function TransferSuccessScreen({
             style={styles.shareButton}
             onPress={handleShare}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Share transfer receipt"
           >
             <Text style={styles.shareIcon}>↗</Text>
             <Text style={styles.shareText}>Share Receipt</Text>
@@ -224,12 +257,14 @@ export default function TransferSuccessScreen({
             style={styles.doneButton}
             onPress={onDone}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Done"
           >
             <Text style={styles.doneText}>Done</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -252,6 +287,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     minHeight: 35,
+  },
+
+  helpButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
   },
 
   helpText: {
@@ -385,8 +425,8 @@ const styles = StyleSheet.create({
   progressLine: {
     position: 'absolute',
     top: 14,
-    left: '12%',
-    right: '12%',
+    left: '15.5%',
+    right: '15.5%',
     height: 5,
     backgroundColor: GREEN,
   },
