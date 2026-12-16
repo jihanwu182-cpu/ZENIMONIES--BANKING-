@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -11,7 +10,9 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -50,6 +51,8 @@ interface SmileAccount {
 type TransactionStatus = 'success' | 'pending' | 'failed';
 
 const API_BASE = 'https://zenimonies-banking.onrender.com/api';
+const DEFAULT_TIMEOUT_MS = 25000;
+const PURCHASE_TIMEOUT_MS = 45000;
 
 // Hosted logo images. Text fallbacks appear if an image cannot load.
 const PROVIDER_LOGOS = {
@@ -73,7 +76,10 @@ const normalizePhone = (value: string) => {
   let digits = value.replace(/\D/g, '');
 
   if (digits.startsWith('234')) {
-    digits = `0${digits.slice(3)}`;
+    digits = digits.slice(3);
+    if (digits && !digits.startsWith('0')) {
+      digits = `0${digits}`;
+    }
   }
 
   if (digits.length === 10 && !digits.startsWith('0')) {
@@ -83,35 +89,50 @@ const normalizePhone = (value: string) => {
   return digits.slice(0, 11);
 };
 
-const formatAmount = (amount: number) =>
-  new Intl.NumberFormat('en-NG', {
+const formatAmount = (amount: number) => {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  return new Intl.NumberFormat('en-NG', {
     style: 'currency',
     currency: 'NGN',
     maximumFractionDigits: 2,
-  }).format(amount);
+  }).format(safeAmount);
+};
 
-const parseResponse = async (response: Response) => {
+const parseResponse = async (
+  response: Response,
+  throwOnHttpError = true
+) => {
   const text = await response.text();
   let data: any = {};
+  let invalidJson = false;
 
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    throw new Error('The server returned an invalid response.');
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      invalidJson = true;
+      if (throwOnHttpError) {
+        throw new Error('The server returned an invalid response.');
+      }
+      data = {
+        message: 'The server returned an invalid response.',
+      };
+    }
   }
 
-  if (!response.ok && response.status !== 202) {
+  if (throwOnHttpError && !response.ok && response.status !== 202) {
     throw new Error(
       data.message ||
         data.error ||
         data.details ||
-        `Request failed (${response.status})`,
+        `Request failed (${response.status})`
     );
   }
 
   return {
     ...data,
     httpStatus: response.status,
+    invalidJson,
   };
 };
 
@@ -132,22 +153,17 @@ const extractPlans = (response: any): any[] => {
 
 const normalizePlan = (
   plan: any,
-  index: number,
+  index: number
 ): InternetPlan | null => {
   if (!plan || typeof plan !== 'object') return null;
 
   const variationCode =
-    plan.variation_code ??
-    plan.variationCode ??
-    plan.code;
+    plan.variation_code ?? plan.variationCode ?? plan.code;
 
   const amount = Number(
     String(
-      plan.variation_amount ??
-        plan.amount ??
-        plan.price ??
-        0,
-    ).replace(/,/g, ''),
+      plan.variation_amount ?? plan.amount ?? plan.price ?? 0
+    ).replace(/,/g, '')
   );
 
   const name =
@@ -156,11 +172,7 @@ const normalizePlan = (
     plan.plan_name ||
     `Internet Plan ${index + 1}`;
 
-  if (
-    !variationCode ||
-    !Number.isFinite(amount) ||
-    amount <= 0
-  ) {
+  if (!variationCode || !Number.isFinite(amount) || amount <= 0) {
     return null;
   }
 
@@ -168,17 +180,12 @@ const normalizePlan = (
     variation_code: String(variationCode),
     name: String(name),
     amount,
-    fixedPrice:
-      plan.fixedPrice ??
-      plan.fixed_price ??
-      false,
+    fixedPrice: plan.fixedPrice ?? plan.fixed_price ?? false,
     raw: plan,
   };
 };
 
-const getTransactionStatus = (
-  result: any,
-): TransactionStatus => {
+const getTransactionStatus = (result: any): TransactionStatus => {
   if (!result) return 'pending';
 
   const status = String(
@@ -186,11 +193,15 @@ const getTransactionStatus = (
       result.transaction?.status ||
       result.data?.status ||
       result.bill?.status ||
-      '',
+      ''
   ).toLowerCase();
 
+  const httpStatus = Number(result.httpStatus || 0);
+
   if (
-    result.httpStatus === 202 ||
+    httpStatus === 202 ||
+    httpStatus >= 500 ||
+    result.invalidJson === true ||
     status === 'pending' ||
     status === 'processing' ||
     status === 'queued' ||
@@ -207,7 +218,9 @@ const getTransactionStatus = (
     status === 'declined' ||
     status === 'rejected' ||
     status === 'cancelled' ||
-    status === 'canceled'
+    status === 'canceled' ||
+    (httpStatus >= 400 && httpStatus < 500) ||
+    result.success === false
   ) {
     return 'failed';
   }
@@ -233,7 +246,7 @@ const getTransactionReference = (result: any): string => {
       result?.transaction?.reference ||
       result?.data?.reference ||
       result?.data?.transaction?.reference ||
-      '',
+      ''
   ).trim();
 };
 
@@ -278,15 +291,25 @@ export default function InternetScreen({
     useState<any>(null);
 
   const [requerying, setRequerying] = useState(false);
+  const [paymentLocked, setPaymentLocked] = useState(false);
 
   const purchaseLock = useRef(false);
   const plansRequest = useRef(0);
   const smileVerificationRequest = useRef(0);
   const lastVerifiedEmail = useRef('');
+  const pinInputRef = useRef<TextInput>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const normalizedPhone = useMemo(
     () => normalizePhone(phone),
-    [phone],
+    [phone]
   );
 
   const selectedCustomerId =
@@ -313,7 +336,7 @@ export default function InternetScreen({
   };
 
   const selectProvider = (next: InternetProvider) => {
-    if (next === provider) return;
+    if (paymentLocked || next === provider) return;
 
     setProvider(next);
     resetProviderDetails();
@@ -326,41 +349,68 @@ export default function InternetScreen({
       path: string,
       method: 'GET' | 'POST',
       body?: any,
+      options?: {
+        timeoutMs?: number;
+        throwOnHttpError?: boolean;
+      }
     ) => {
       if (!authToken) {
         throw new Error(
-          'Your session has expired. Please log in again.',
+          'Your session has expired. Please log in again.'
         );
       }
 
-      const response = await fetch(`${API_BASE}${path}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          Accept: 'application/json',
-          ...(body
-            ? { 'Content-Type': 'application/json' }
-            : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(
+        () => controller.abort(),
+        options?.timeoutMs ?? DEFAULT_TIMEOUT_MS
+      );
 
-      return parseResponse(response);
+      try {
+        const response = await fetch(`${API_BASE}${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            Accept: 'application/json',
+            ...(body
+              ? { 'Content-Type': 'application/json' }
+              : {}),
+          },
+          signal: controller.signal,
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+
+        return await parseResponse(
+          response,
+          options?.throwOnHttpError ?? true
+        );
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          throw new Error(
+            'The request timed out. Please check your connection and try again.'
+          );
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+      }
     },
-    [authToken],
+    [authToken]
   );
 
   // SMILE EMAIL VERIFICATION
 
   const verifySmileEmail = useCallback(
     async (emailValue: string, silent = false) => {
+      if (paymentLocked) return;
+
       const cleanEmail = emailValue.trim().toLowerCase();
 
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         if (!silent) {
           Alert.alert(
             'Invalid email',
-            'Enter the email address registered with Smile.',
+            'Enter the email address registered with Smile.'
           );
         }
         return;
@@ -384,10 +434,13 @@ export default function InternetScreen({
         const data = await apiRequest(
           '/internet/smile/verify',
           'POST',
-          { email: cleanEmail },
+          { email: cleanEmail }
         );
 
-        if (requestId !== smileVerificationRequest.current) {
+        if (
+          !isMountedRef.current ||
+          requestId !== smileVerificationRequest.current
+        ) {
           return;
         }
 
@@ -400,42 +453,39 @@ export default function InternetScreen({
         const validAccounts = returnedAccounts
           .map((account: any) => ({
             accountId: String(
-              account.accountId ||
-                account.account_id ||
-                '',
+              account.accountId || account.account_id || ''
             ),
             friendlyName: String(
               account.friendlyName ||
                 account.friendly_name ||
                 account.accountId ||
-                'Smile Account',
+                'Smile Account'
             ),
           }))
-          .filter(
-            (account: SmileAccount) => account.accountId,
-          );
+          .filter((account: SmileAccount) => account.accountId);
 
         if (validAccounts.length === 0) {
           throw new Error(
-            'No Smile accounts were returned for this email address. Check the email and try again.',
+            'No Smile accounts were returned for this email address. Check the email and try again.'
           );
         }
 
         setAccounts(validAccounts);
         setEmailVerified(true);
         lastVerifiedEmail.current = cleanEmail;
-        setEmailVerificationMessage(
-          '✓ Email verification successful',
-        );
+        setEmailVerificationMessage('✓ Email verification successful');
 
         if (!silent) {
           Alert.alert(
             'Email verified',
-            'Your Smile account details have been retrieved. Select the account you want to use.',
+            'Your Smile account details have been retrieved. Select the account you want to use.'
           );
         }
       } catch (error: any) {
-        if (requestId !== smileVerificationRequest.current) {
+        if (
+          !isMountedRef.current ||
+          requestId !== smileVerificationRequest.current
+        ) {
           return;
         }
 
@@ -445,8 +495,7 @@ export default function InternetScreen({
         lastVerifiedEmail.current = '';
 
         const message =
-          error?.message ||
-          'Unable to verify your Smile email.';
+          error?.message || 'Unable to verify your Smile email.';
 
         setEmailVerificationMessage(message);
 
@@ -454,18 +503,21 @@ export default function InternetScreen({
           Alert.alert('Verification unsuccessful', message);
         }
       } finally {
-        if (requestId === smileVerificationRequest.current) {
+        if (
+          isMountedRef.current &&
+          requestId === smileVerificationRequest.current
+        ) {
           setVerifyingEmail(false);
         }
       }
     },
-    [apiRequest],
+    [apiRequest, paymentLocked]
   );
 
   // AUTOMATIC SMILE EMAIL VERIFICATION
 
   useEffect(() => {
-    if (provider !== 'SMILE') return;
+    if (provider !== 'SMILE' || paymentLocked) return;
 
     const cleanEmail = email.trim().toLowerCase();
 
@@ -481,7 +533,7 @@ export default function InternetScreen({
     }, 800);
 
     return () => clearTimeout(timer);
-  }, [email, provider, verifySmileEmail]);
+  }, [email, provider, paymentLocked, verifySmileEmail]);
 
   // LOAD INTERNET PLANS
 
@@ -492,10 +544,7 @@ export default function InternetScreen({
       return;
     }
 
-    if (
-      provider === 'SPECTRANET' &&
-      customerId.trim().length < 6
-    ) {
+    if (provider === 'SPECTRANET' && customerId.trim().length < 6) {
       setPlans([]);
       setSelectedPlan(null);
       return;
@@ -510,41 +559,54 @@ export default function InternetScreen({
 
       const data = await apiRequest(
         `/internet/plans/${provider.toLowerCase()}`,
-        'GET',
+        'GET'
       );
 
       const rawPlans = extractPlans(data);
 
       const normalized = rawPlans
         .map((plan: any, index: number) =>
-          normalizePlan(plan, index),
+          normalizePlan(plan, index)
         )
         .filter(
           (plan: InternetPlan | null): plan is InternetPlan =>
-            plan !== null,
+            plan !== null
         );
 
-      if (currentRequest !== plansRequest.current) return;
+      if (
+        !isMountedRef.current ||
+        currentRequest !== plansRequest.current
+      ) {
+        return;
+      }
 
       setPlans(normalized);
 
       if (normalized.length === 0) {
         Alert.alert(
           'No plans available',
-          'No subscription plans were returned by the provider. Please try again later.',
+          'No subscription plans were returned by the provider. Please try again later.'
         );
       }
     } catch (error: any) {
-      if (currentRequest !== plansRequest.current) return;
+      if (
+        !isMountedRef.current ||
+        currentRequest !== plansRequest.current
+      ) {
+        return;
+      }
 
       setPlans([]);
 
       Alert.alert(
         'Unable to load plans',
-        error?.message || 'Please try again.',
+        error?.message || 'Please try again.'
       );
     } finally {
-      if (currentRequest === plansRequest.current) {
+      if (
+        isMountedRef.current &&
+        currentRequest === plansRequest.current
+      ) {
         setLoadingPlans(false);
       }
     }
@@ -555,8 +617,7 @@ export default function InternetScreen({
   useEffect(() => {
     const canLoadPlans =
       (provider === 'SMILE' && !!selectedAccount) ||
-      (provider === 'SPECTRANET' &&
-        customerId.trim().length >= 6);
+      (provider === 'SPECTRANET' && customerId.trim().length >= 6);
 
     if (!canLoadPlans) {
       plansRequest.current += 1;
@@ -570,7 +631,7 @@ export default function InternetScreen({
       () => {
         loadPlans();
       },
-      provider === 'SPECTRANET' ? 650 : 0,
+      provider === 'SPECTRANET' ? 650 : 0
     );
 
     return () => {
@@ -582,13 +643,42 @@ export default function InternetScreen({
   // SELECT SMILE ACCOUNT
 
   const chooseSmileAccount = (account: SmileAccount) => {
+    if (paymentLocked) return;
     setSelectedAccount(account);
     setSelectedPlan(null);
+  };
+
+  // UNLOCK PENDING TRANSACTION
+
+  const handleConfirmUnlock = () => {
+    Alert.alert(
+      'Start New Subscription',
+      'Only start a new subscription if you have verified your previous payment status in your transaction history.',
+      [
+        { text: 'Stay Here', style: 'cancel' },
+        {
+          text: 'Start New',
+          onPress: () => {
+            setPaymentLocked(false);
+            setTransactionResult(null);
+            setTransactionPin('');
+          },
+        },
+      ]
+    );
   };
 
   // CONTINUE TO PIN
 
   const handleContinue = () => {
+    if (paymentLocked) {
+      Alert.alert(
+        'Subscription Pending',
+        'Please check your transaction history before submitting another payment.'
+      );
+      return;
+    }
+
     if (!authToken) {
       Alert.alert('Session expired', 'Please log in again.');
       return;
@@ -597,7 +687,7 @@ export default function InternetScreen({
     if (provider === 'SMILE' && !emailVerified) {
       Alert.alert(
         'Verify your email',
-        'Please verify your Smile registered email before continuing.',
+        'Please verify your Smile registered email before continuing.'
       );
       return;
     }
@@ -605,26 +695,23 @@ export default function InternetScreen({
     if (!selectedCustomerId) {
       Alert.alert(
         'Account details required',
-        'Please select or enter your internet account details.',
+        'Please select or enter your internet account details.'
       );
       return;
     }
 
-    if (
-      provider === 'SPECTRANET' &&
-      selectedCustomerId.length < 6
-    ) {
+    if (provider === 'SPECTRANET' && selectedCustomerId.length < 6) {
       Alert.alert(
         'Invalid account number',
-        'Please enter your Spectranet account number.',
+        'Please enter your Spectranet account number.'
       );
       return;
     }
 
-    if (!/^0\d{10}$/.test(normalizedPhone)) {
+    if (!/^0[789][01]\d{8}$/.test(normalizedPhone)) {
       Alert.alert(
         'Phone number required',
-        'Enter a valid Nigerian phone number, for example 08031234567.',
+        'Enter a valid Nigerian phone number, for example 08031234567.'
       );
       return;
     }
@@ -641,10 +728,12 @@ export default function InternetScreen({
   // PURCHASE
 
   const handlePurchase = async () => {
+    if (purchaseLock.current || paymentLocked) return;
+
     if (transactionPin.length !== 4) {
       Alert.alert(
         'Invalid PIN',
-        'Enter your 4-digit transaction PIN.',
+        'Enter your 4-digit transaction PIN.'
       );
       return;
     }
@@ -652,8 +741,6 @@ export default function InternetScreen({
     if (!selectedPlan || !selectedCustomerId || !authToken) {
       return;
     }
-
-    if (purchaseLock.current) return;
 
     purchaseLock.current = true;
 
@@ -681,23 +768,34 @@ export default function InternetScreen({
         '/internet/pay',
         'POST',
         payload,
+        {
+          timeoutMs: PURCHASE_TIMEOUT_MS,
+          throwOnHttpError: false,
+        }
       );
 
-      setTransactionResult({
+      const nextResult = {
         ...data,
         httpStatus: data.httpStatus,
+        invalidJson: data.invalidJson,
         provider,
         customerId: selectedCustomerId,
         phone: normalizedPhone,
         plan: selectedPlan.name,
         amount: selectedPlan.amount,
         reference: getTransactionReference(data),
-      });
+      };
 
+      if (getTransactionStatus(nextResult) === 'pending') {
+        setPaymentLocked(true);
+      }
+
+      setTransactionResult(nextResult);
       setProcessingVisible(false);
       setResultVisible(true);
     } catch (error: any) {
-      // An uncertain response is not treated as a confirmed failure.
+      // Network interruption or timeout ≠ confirmed failure.
+      setPaymentLocked(true);
       setTransactionResult({
         success: false,
         status: 'unknown',
@@ -722,12 +820,14 @@ export default function InternetScreen({
   // REQUERY
 
   const handleRequery = async () => {
+    if (requerying) return;
+
     const reference = getTransactionReference(transactionResult);
 
     if (!reference) {
       Alert.alert(
         'Reference unavailable',
-        'A transaction reference was not returned. Please check your transaction history before trying again.',
+        'A transaction reference was not returned. Please check your transaction history before trying again.'
       );
       return;
     }
@@ -739,25 +839,38 @@ export default function InternetScreen({
         `/internet/requery/${encodeURIComponent(reference)}`,
         'POST',
         {},
+        { throwOnHttpError: false }
       );
 
-      setTransactionResult((previous: any) => ({
-        ...previous,
-        ...data,
-        httpStatus: data.httpStatus,
-        provider,
-        customerId: selectedCustomerId,
-        phone: normalizedPhone,
-        plan: selectedPlan?.name || previous?.plan,
-        amount: selectedPlan?.amount || previous?.amount,
-        reference:
-          getTransactionReference(data) || reference,
-      }));
+      setTransactionResult((previous: any) => {
+        const updated = {
+          ...previous,
+          ...data,
+          httpStatus: data.httpStatus,
+          invalidJson: data.invalidJson,
+          provider: previous?.provider || provider,
+          customerId: previous?.customerId || selectedCustomerId,
+          phone: previous?.phone || normalizedPhone,
+          plan: previous?.plan || selectedPlan?.name,
+          amount: previous?.amount || selectedPlan?.amount,
+          reference: getTransactionReference(data) || reference,
+        };
+
+        const resolvedStatus = getTransactionStatus(updated);
+        if (
+          resolvedStatus === 'success' ||
+          resolvedStatus === 'failed'
+        ) {
+          setPaymentLocked(false);
+        }
+
+        return updated;
+      });
     } catch (error: any) {
       Alert.alert(
         'Unable to check status',
         error?.message ||
-          'We could not retrieve the transaction status. Please try again.',
+          'We could not retrieve the transaction status. Please try again.'
       );
     } finally {
       setRequerying(false);
@@ -770,6 +883,7 @@ export default function InternetScreen({
     setResultVisible(false);
 
     if (currentStatus === 'success') {
+      setPaymentLocked(false);
       onComplete?.();
     }
   };
@@ -778,412 +892,458 @@ export default function InternetScreen({
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle="dark-content" backgroundColor={BACKGROUND} />
 
       <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={onBack}
-          disabled={processingVisible || requerying}
-        >
-          <Text style={styles.backIcon}>‹</Text>
-        </TouchableOpacity>
+        {onBack ? (
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={onBack}
+            disabled={processingVisible || requerying}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Text style={styles.backIcon}>‹</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
 
         <Text style={styles.headerTitle}>Internet</Text>
         <View style={styles.headerSpacer} />
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sectionBadge}>
-          <Text style={styles.sectionBadgeText}>
-            INTERNET SERVICES
-          </Text>
-        </View>
-
-        <Text style={styles.title}>
-          Internet Subscription
-        </Text>
-
-        <Text style={styles.subtitle}>
-          Select your broadband provider, verify your account
-          and choose a subscription plan.
-        </Text>
-
-        <Text style={styles.sectionTitle}>
-          Select Provider
-        </Text>
-
-        <View style={styles.providerContainer}>
-          {(['SMILE', 'SPECTRANET'] as InternetProvider[]).map(
-            item => {
-              const active = provider === item;
-
-              return (
-                <TouchableOpacity
-                  key={item}
-                  style={[
-                    styles.providerCard,
-                    active && styles.selectedProvider,
-                  ]}
-                  onPress={() => selectProvider(item)}
-                  activeOpacity={0.75}
-                >
-                <View style={styles.providerIcon}>
-  {!logoErrors[item] ? (
-    <Image
-      source={{ uri: PROVIDER_LOGOS[item] }}
-      style={[
-        styles.providerLogo,
-        item === 'SMILE'
-          ? styles.smileLogo
-          : styles.spectranetLogo,
-      ]}
-      resizeMode="contain"
-      onError={() =>
-        setLogoErrors(previous => ({
-          ...previous,
-          [item]: true,
-        }))
-      }
-    />
-  ) : (
-    <Text style={styles.providerIconText}>
-      {item === 'SMILE' ? 'S' : 'S'}
-    </Text>
-  )}
-</View>
-                  <View style={styles.providerDetails}>
-                    <Text style={styles.providerName}>
-                      {item === 'SMILE' ? 'Smile' : 'Spectranet'}
-                    </Text>
-
-                    <Text style={styles.providerDescription}>
-                      {item === 'SMILE'
-                        ? 'Smile broadband'
-                        : 'Spectranet broadband'}
-                    </Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.radio,
-                      active && styles.radioSelected,
-                    ]}
-                  >
-                    {active && <View style={styles.radioInner} />}
-                  </View>
-                </TouchableOpacity>
-              );
-            },
-          )}
-        </View>
-
-        {provider === 'SMILE' ? (
-          <>
-            <Text style={styles.sectionTitle}>
-              Smile Account Verification
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
+          <View style={styles.sectionBadge}>
+            <Text style={styles.sectionBadgeText}>
+              INTERNET SERVICES
             </Text>
+          </View>
 
-            <View style={styles.inputCard}>
-              <Text style={styles.inputLabel}>
-                Registered Email Address
+          <Text style={styles.title}>Internet Subscription</Text>
+
+          <Text style={styles.subtitle}>
+            Select your broadband provider, verify your account and
+            choose a subscription plan.
+          </Text>
+
+          {paymentLocked && (
+            <View style={styles.pendingBanner}>
+              <Text style={styles.pendingBannerText}>
+                Your previous internet subscription is pending
+                confirmation. Please check your transaction history
+                before submitting another payment.
               </Text>
 
-              <TextInput
-                style={styles.input}
-                placeholder="Enter your Smile email"
-                placeholderTextColor="#A5AAA2"
-                value={email}
-                onChangeText={value => {
-                  smileVerificationRequest.current += 1;
-                  lastVerifiedEmail.current = '';
-
-                  setEmail(value);
-                  setEmailVerified(false);
-                  setEmailVerificationMessage('');
-                  setAccounts([]);
-                  setSelectedAccount(null);
-                  setPlans([]);
-                  setSelectedPlan(null);
-                }}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!verifyingEmail}
-              />
-
               <TouchableOpacity
-                style={[
-                  styles.verifyButton,
-                  verifyingEmail && styles.disabledButton,
-                ]}
-                onPress={() =>
-                  verifySmileEmail(email, false)
-                }
-                disabled={verifyingEmail}
+                style={styles.unlockButton}
+                onPress={handleConfirmUnlock}
+                activeOpacity={0.85}
               >
-                {verifyingEmail ? (
-                  <ActivityIndicator color={WHITE} />
-                ) : (
-                  <Text style={styles.verifyButtonText}>
-                    Verify Smile Email
+                <Text style={styles.unlockButtonText}>
+                  Start New Subscription
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <Text style={styles.sectionTitle}>Select Provider</Text>
+
+          <View style={styles.providerContainer}>
+            {(['SMILE', 'SPECTRANET'] as InternetProvider[]).map(
+              (item) => {
+                const active = provider === item;
+
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    style={[
+                      styles.providerCard,
+                      active && styles.selectedProvider,
+                      paymentLocked && !active && styles.disabledButton,
+                    ]}
+                    onPress={() => selectProvider(item)}
+                    disabled={paymentLocked}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.providerIcon}>
+                      {!logoErrors[item] ? (
+                        <Image
+                          source={{ uri: PROVIDER_LOGOS[item] }}
+                          style={[
+                            styles.providerLogo,
+                            item === 'SMILE'
+                              ? styles.smileLogo
+                              : styles.spectranetLogo,
+                          ]}
+                          resizeMode="contain"
+                          onError={() =>
+                            setLogoErrors((previous) => ({
+                              ...previous,
+                              [item]: true,
+                            }))
+                          }
+                        />
+                      ) : (
+                        <Text style={styles.providerIconText}>
+                          {item === 'SMILE' ? 'SM' : 'SP'}
+                        </Text>
+                      )}
+                    </View>
+                    <View style={styles.providerDetails}>
+                      <Text style={styles.providerName}>
+                        {item === 'SMILE' ? 'Smile' : 'Spectranet'}
+                      </Text>
+
+                      <Text style={styles.providerDescription}>
+                        {item === 'SMILE'
+                          ? 'Smile broadband'
+                          : 'Spectranet broadband'}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.radio,
+                        active && styles.radioSelected,
+                      ]}
+                    >
+                      {active && <View style={styles.radioInner} />}
+                    </View>
+                  </TouchableOpacity>
+                );
+              }
+            )}
+          </View>
+
+          {provider === 'SMILE' ? (
+            <>
+              <Text style={styles.sectionTitle}>
+                Smile Account Verification
+              </Text>
+
+              <View style={styles.inputCard}>
+                <Text style={styles.inputLabel}>
+                  Registered Email Address
+                </Text>
+
+                <TextInput
+                  style={[
+                    styles.input,
+                    paymentLocked && styles.disabledButton,
+                  ]}
+                  placeholder="Enter your Smile email"
+                  placeholderTextColor="#A5AAA2"
+                  value={email}
+                  onChangeText={(value) => {
+                    smileVerificationRequest.current += 1;
+                    lastVerifiedEmail.current = '';
+
+                    setEmail(value);
+                    setEmailVerified(false);
+                    setEmailVerificationMessage('');
+                    setAccounts([]);
+                    setSelectedAccount(null);
+                    setPlans([]);
+                    setSelectedPlan(null);
+                  }}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!verifyingEmail && !paymentLocked}
+                />
+
+                <TouchableOpacity
+                  style={[
+                    styles.verifyButton,
+                    (verifyingEmail || paymentLocked) &&
+                      styles.disabledButton,
+                  ]}
+                  onPress={() => verifySmileEmail(email, false)}
+                  disabled={verifyingEmail || paymentLocked}
+                >
+                  {verifyingEmail ? (
+                    <ActivityIndicator color={WHITE} />
+                  ) : (
+                    <Text style={styles.verifyButtonText}>
+                      Verify Smile Email
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                {!!emailVerificationMessage && (
+                  <Text
+                    style={[
+                      styles.verifiedText,
+                      !emailVerified && styles.verificationError,
+                    ]}
+                  >
+                    {emailVerificationMessage}
                   </Text>
                 )}
-              </TouchableOpacity>
+              </View>
 
-              {!!emailVerificationMessage && (
-                <Text
-                  style={[
-                    styles.verifiedText,
-                    !emailVerified && styles.verificationError,
-                  ]}
-                >
-                  {emailVerificationMessage}
-                </Text>
+              {accounts.length > 0 && (
+                <>
+                  <Text style={styles.sectionTitle}>
+                    Select Smile Account
+                  </Text>
+
+                  <View style={styles.accountContainer}>
+                    {accounts.map((account) => {
+                      const active =
+                        selectedAccount?.accountId ===
+                        account.accountId;
+
+                      return (
+                        <TouchableOpacity
+                          key={account.accountId}
+                          style={[
+                            styles.accountOption,
+                            active && styles.selectedAccount,
+                          ]}
+                          disabled={paymentLocked}
+                          onPress={() => chooseSmileAccount(account)}
+                        >
+                          <View style={styles.providerDetails}>
+                            <Text style={styles.accountName}>
+                              {account.friendlyName}
+                            </Text>
+                            <Text style={styles.accountNumber}>
+                              {account.accountId}
+                            </Text>
+                          </View>
+
+                          <View
+                            style={[
+                              styles.radio,
+                              active && styles.radioSelected,
+                            ]}
+                          >
+                            {active && (
+                              <View style={styles.radioInner} />
+                            )}
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
               )}
-            </View>
+            </>
+          ) : (
+            <>
+              <Text style={styles.sectionTitle}>
+                Spectranet Account Details
+              </Text>
 
-            {accounts.length > 0 && (
-              <>
-                <Text style={styles.sectionTitle}>
-                  Select Smile Account
+              <View style={styles.inputCard}>
+                <Text style={styles.inputLabel}>
+                  Spectranet Account Number
                 </Text>
 
-                <View style={styles.accountContainer}>
-                  {accounts.map(account => {
+                <TextInput
+                  style={[
+                    styles.input,
+                    paymentLocked && styles.disabledButton,
+                  ]}
+                  placeholder="Enter your Spectranet account number"
+                  placeholderTextColor="#A5AAA2"
+                  value={customerId}
+                  editable={!paymentLocked}
+                  onChangeText={(value) => {
+                    setCustomerId(value.replace(/\s/g, ''));
+                    setSelectedPlan(null);
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  maxLength={40}
+                />
+
+                <Text style={styles.inputHint}>
+                  Enter the phone number or account number registered
+                  with Spectranet.
+                </Text>
+              </View>
+            </>
+          )}
+
+          {(selectedAccount ||
+            (provider === 'SPECTRANET' &&
+              customerId.trim().length >= 6)) && (
+            <>
+              <Text style={styles.sectionTitle}>
+                Contact Phone Number
+              </Text>
+
+              <View style={styles.inputCard}>
+                <TextInput
+                  style={[
+                    styles.input,
+                    paymentLocked && styles.disabledButton,
+                  ]}
+                  placeholder="08031234567"
+                  placeholderTextColor="#A5AAA2"
+                  value={phone}
+                  editable={!paymentLocked}
+                  onChangeText={(value) =>
+                    setPhone(normalizePhone(value))
+                  }
+                  keyboardType="phone-pad"
+                  maxLength={20}
+                />
+
+                <Text style={styles.inputHint}>
+                  Enter the phone number for your transaction
+                  notification.
+                </Text>
+              </View>
+
+              <View style={styles.plansHeader}>
+                <Text style={styles.sectionTitle}>
+                  Available Subscription Plans
+                </Text>
+
+                {!loadingPlans && (
+                  <Text style={styles.planCount}>
+                    {plans.length} plans
+                  </Text>
+                )}
+              </View>
+
+              {loadingPlans ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color={GREEN} />
+                  <Text style={styles.loadingText}>
+                    Loading {provider} plans...
+                  </Text>
+                </View>
+              ) : plans.length === 0 ? (
+                <View style={styles.emptyContainer}>
+                  <Text style={styles.emptyTitle}>
+                    No plans loaded
+                  </Text>
+                  <Text style={styles.emptyMessage}>
+                    Please check your account details and try again.
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.retryButton}
+                    onPress={loadPlans}
+                  >
+                    <Text style={styles.retryButtonText}>Retry</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.plansContainer}>
+                  {plans.map((plan) => {
                     const active =
-                      selectedAccount?.accountId ===
-                      account.accountId;
+                      selectedPlan?.variation_code ===
+                      plan.variation_code;
 
                     return (
                       <TouchableOpacity
-                        key={account.accountId}
+                        key={plan.variation_code}
                         style={[
-                          styles.accountOption,
-                          active && styles.selectedAccount,
+                          styles.planCard,
+                          active && styles.activePlanCard,
+                          paymentLocked &&
+                            !active &&
+                            styles.disabledButton,
                         ]}
-                        onPress={() => chooseSmileAccount(account)}
+                        disabled={paymentLocked}
+                        onPress={() => setSelectedPlan(plan)}
+                        activeOpacity={0.8}
                       >
-                        <View style={styles.providerDetails}>
-                          <Text style={styles.accountName}>
-                            {account.friendlyName}
-                          </Text>
-                          <Text style={styles.accountNumber}>
-                            {account.accountId}
-                          </Text>
-                        </View>
+                        <Text style={styles.planName}>
+                          {plan.name}
+                        </Text>
 
-                        <View
-                          style={[
-                            styles.radio,
-                            active && styles.radioSelected,
-                          ]}
-                        >
-                          {active && (
-                            <View style={styles.radioInner} />
-                          )}
-                        </View>
+                        <Text style={styles.planPrice}>
+                          {formatAmount(plan.amount)}
+                        </Text>
+
+                        {active && (
+                          <Text style={styles.selectedPlanText}>
+                            ✓ Selected
+                          </Text>
+                        )}
                       </TouchableOpacity>
                     );
                   })}
                 </View>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <Text style={styles.sectionTitle}>
-              Spectranet Account Details
-            </Text>
-
-            <View style={styles.inputCard}>
-              <Text style={styles.inputLabel}>
-                Spectranet Account Number
-              </Text>
-
-              <TextInput
-                style={styles.input}
-                placeholder="Enter your Spectranet account number"
-                placeholderTextColor="#A5AAA2"
-                value={customerId}
-                onChangeText={value => {
-                  setCustomerId(value.replace(/\s/g, ''));
-                  setSelectedPlan(null);
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-                maxLength={40}
-              />
-
-              <Text style={styles.inputHint}>
-                Enter the phone number or account number registered
-                with Spectranet.
-              </Text>
-            </View>
-          </>
-        )}
-
-        {(selectedAccount ||
-          (provider === 'SPECTRANET' &&
-            customerId.trim().length >= 6)) && (
-          <>
-            <Text style={styles.sectionTitle}>
-              Contact Phone Number
-            </Text>
-
-            <View style={styles.inputCard}>
-              <TextInput
-                style={styles.input}
-                placeholder="08031234567"
-                placeholderTextColor="#A5AAA2"
-                value={phone}
-                onChangeText={value =>
-                  setPhone(value.replace(/\D/g, '').slice(0, 11))
-                }
-                keyboardType="phone-pad"
-                maxLength={11}
-              />
-
-              <Text style={styles.inputHint}>
-                Enter the phone number for your transaction notification.
-              </Text>
-            </View>
-
-            <View style={styles.plansHeader}>
-              <Text style={styles.sectionTitle}>
-                Available Subscription Plans
-              </Text>
-
-              {!loadingPlans && (
-                <Text style={styles.planCount}>
-                  {plans.length} plans
-                </Text>
               )}
+            </>
+          )}
+
+          {selectedPlan && (
+            <View style={styles.summaryCard}>
+              <Text style={styles.summaryTitle}>
+                Purchase Summary
+              </Text>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Provider</Text>
+                <Text style={styles.summaryValue}>{provider}</Text>
+              </View>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Account</Text>
+                <Text style={styles.summaryValue}>
+                  {selectedCustomerId}
+                </Text>
+              </View>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Plan</Text>
+                <Text style={styles.summaryValue}>
+                  {selectedPlan.name}
+                </Text>
+              </View>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.totalLabel}>Total</Text>
+                <Text style={styles.totalAmount}>
+                  {formatAmount(selectedPlan.amount)}
+                </Text>
+              </View>
             </View>
+          )}
 
-            {loadingPlans ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={GREEN} />
-                <Text style={styles.loadingText}>
-                  Loading {provider} plans...
-                </Text>
-              </View>
-            ) : plans.length === 0 ? (
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyTitle}>
-                  No plans loaded
-                </Text>
-                <Text style={styles.emptyMessage}>
-                  Please check your account details and try again.
-                </Text>
-                <TouchableOpacity
-                  style={styles.retryButton}
-                  onPress={loadPlans}
-                >
-                  <Text style={styles.retryButtonText}>
-                    Retry
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.plansContainer}>
-                {plans.map(plan => {
-                  const active =
-                    selectedPlan?.variation_code ===
-                    plan.variation_code;
-
-                  return (
-                    <TouchableOpacity
-                      key={plan.variation_code}
-                      style={[
-                        styles.planCard,
-                        active && styles.activePlanCard,
-                      ]}
-                      onPress={() => setSelectedPlan(plan)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.planName}>
-                        {plan.name}
-                      </Text>
-
-                      <Text style={styles.planPrice}>
-                        {formatAmount(plan.amount)}
-                      </Text>
-
-                      {active && (
-                        <Text style={styles.selectedPlanText}>
-                          ✓ Selected
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
-          </>
-        )}
-
-        {selectedPlan && (
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryTitle}>
-              Purchase Summary
+          <TouchableOpacity
+            style={[
+              styles.continueButton,
+              (!selectedPlan || !phone.trim() || paymentLocked) &&
+                styles.disabledButton,
+            ]}
+            disabled={!selectedPlan || !phone.trim() || paymentLocked}
+            onPress={handleContinue}
+          >
+            <Text style={styles.continueButtonText}>
+              {paymentLocked ? 'Subscription Pending' : 'Continue'}
             </Text>
+            {!paymentLocked && (
+              <Text style={styles.continueArrow}>→</Text>
+            )}
+          </TouchableOpacity>
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Provider</Text>
-              <Text style={styles.summaryValue}>{provider}</Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Account</Text>
-              <Text style={styles.summaryValue}>
-                {selectedCustomerId}
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Plan</Text>
-              <Text style={styles.summaryValue}>
-                {selectedPlan.name}
-              </Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalAmount}>
-                {formatAmount(selectedPlan.amount)}
-              </Text>
-            </View>
+          <View style={styles.securityNotice}>
+            <Text style={styles.securityIcon}>🔒</Text>
+            <Text style={styles.securityText}>
+              Always verify your account and subscription details.
+              Your ZENIMONIES transaction PIN is required before
+              payment.
+            </Text>
           </View>
-        )}
-
-        <TouchableOpacity
-          style={[
-            styles.continueButton,
-            (!selectedPlan || !phone.trim()) &&
-              styles.disabledButton,
-          ]}
-          disabled={!selectedPlan || !phone.trim()}
-          onPress={handleContinue}
-        >
-          <Text style={styles.continueButtonText}>
-            Continue
-          </Text>
-          <Text style={styles.continueArrow}>→</Text>
-        </TouchableOpacity>
-
-        <View style={styles.securityNotice}>
-          <Text style={styles.securityIcon}>🔒</Text>
-          <Text style={styles.securityText}>
-            Always verify your account and subscription details.
-            Your ZENIMONIES transaction PIN is required before payment.
-          </Text>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* TRANSACTION PIN */}
 
@@ -1191,82 +1351,104 @@ export default function InternetScreen({
         visible={pinModalVisible}
         transparent={false}
         animationType="slide"
+        onShow={() => {
+          setTimeout(() => pinInputRef.current?.focus(), 100);
+        }}
         onRequestClose={() => {
           setPinModalVisible(false);
           setTransactionPin('');
         }}
       >
         <SafeAreaView style={styles.pinScreen}>
-          <View style={styles.pinContainer}>
-            <Text style={styles.pinTitle}>
-              Enter Transaction PIN
-            </Text>
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View style={styles.pinContainer}>
+              <Text style={styles.pinTitle}>
+                Enter Transaction PIN
+              </Text>
 
-            <Text style={styles.pinSubtitle}>
-              Enter your 4-digit transaction PIN
-            </Text>
+              <Text style={styles.pinSubtitle}>
+                Enter your 4-digit transaction PIN
+              </Text>
 
-            {selectedPlan && (
-              <View style={styles.pinSummary}>
-                <Text style={styles.pinPlanName}>
-                  {selectedPlan.name}
-                </Text>
-                <Text style={styles.pinAccount}>
-                  {provider} • {selectedCustomerId}
-                </Text>
-                <Text style={styles.pinAmount}>
-                  {formatAmount(selectedPlan.amount)}
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.pinBoxesRow}>
-              {[0, 1, 2, 3].map(index => (
-                <View key={index} style={styles.pinBox}>
-                  <Text style={styles.pinDigit}>
-                    {transactionPin[index] ? '●' : ''}
+              {selectedPlan && (
+                <View style={styles.pinSummary}>
+                  <Text style={styles.pinPlanName}>
+                    {selectedPlan.name}
+                  </Text>
+                  <Text style={styles.pinAccount}>
+                    {provider} • {selectedCustomerId}
+                  </Text>
+                  <Text style={styles.pinAmount}>
+                    {formatAmount(selectedPlan.amount)}
                   </Text>
                 </View>
-              ))}
-            </View>
+              )}
 
-            <TextInput
-              style={styles.hiddenPinInput}
-              keyboardType="number-pad"
-              secureTextEntry
-              maxLength={4}
-              value={transactionPin}
-              onChangeText={value =>
-                setTransactionPin(
-                  value.replace(/\D/g, '').slice(0, 4),
-                )
-              }
-              autoFocus
-            />
-
-            {transactionPin.length === 4 && (
               <TouchableOpacity
-                style={styles.confirmButton}
-                onPress={handlePurchase}
+                activeOpacity={1}
+                style={styles.pinBoxesWrap}
+                onPress={() => pinInputRef.current?.focus()}
               >
-                <Text style={styles.confirmButtonText}>
-                  Confirm & Pay
-                </Text>
-              </TouchableOpacity>
-            )}
+                <View style={styles.pinBoxesRow}>
+                  {[0, 1, 2, 3].map((index) => (
+                    <View
+                      key={index}
+                      style={[
+                        styles.pinBox,
+                        transactionPin.length === index &&
+                          styles.pinBoxActive,
+                      ]}
+                    >
+                      <Text style={styles.pinDigit}>
+                        {transactionPin[index] ? '●' : ''}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
 
-            <TouchableOpacity
-              style={styles.cancelButton}
-              onPress={() => {
-                setPinModalVisible(false);
-                setTransactionPin('');
-              }}
-            >
-              <Text style={styles.cancelButtonText}>
-                Cancel
-              </Text>
-            </TouchableOpacity>
-          </View>
+                <TextInput
+                  ref={pinInputRef}
+                  style={styles.hiddenPinInput}
+                  keyboardType="number-pad"
+                  secureTextEntry
+                  maxLength={4}
+                  value={transactionPin}
+                  onChangeText={(value) =>
+                    setTransactionPin(
+                      value.replace(/\D/g, '').slice(0, 4)
+                    )
+                  }
+                  autoFocus
+                  caretHidden
+                  contextMenuHidden
+                />
+              </TouchableOpacity>
+
+              {transactionPin.length === 4 && (
+                <TouchableOpacity
+                  style={styles.confirmButton}
+                  onPress={handlePurchase}
+                >
+                  <Text style={styles.confirmButtonText}>
+                    Confirm & Pay
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                style={styles.cancelButton}
+                onPress={() => {
+                  setPinModalVisible(false);
+                  setTransactionPin('');
+                }}
+              >
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
 
@@ -1299,7 +1481,14 @@ export default function InternetScreen({
       >
         <View style={styles.modalOverlay}>
           <View style={styles.resultModal}>
-            <View style={styles.resultIcon}>
+            <View
+              style={[
+                styles.resultIcon,
+                currentStatus === 'failed' && styles.failedResultIcon,
+                currentStatus === 'pending' &&
+                  styles.pendingResultIcon,
+              ]}
+            >
               <Text
                 style={[
                   styles.resultIconText,
@@ -1309,7 +1498,7 @@ export default function InternetScreen({
                         ? GREEN
                         : currentStatus === 'failed'
                           ? '#B42318'
-                          : DARK_GREEN,
+                          : '#986500',
                   },
                 ]}
               >
@@ -1336,7 +1525,8 @@ export default function InternetScreen({
                   ? transactionResult?.message ||
                     transactionResult?.error ||
                     'Your subscription could not be completed.'
-                  : 'We have not received final confirmation yet. Please check the transaction status before trying again.'}
+                  : transactionResult?.message ||
+                    'We have not received final confirmation yet. Please check the transaction status before trying again.'}
             </Text>
 
             {transactionResult && (
@@ -1373,28 +1563,29 @@ export default function InternetScreen({
                   <Text style={styles.resultLabel}>Amount</Text>
                   <Text style={styles.resultAmount}>
                     {formatAmount(
-                      Number(transactionResult.amount) || 0,
+                      Number(transactionResult.amount) || 0
                     )}
                   </Text>
                 </View>
               </View>
             )}
 
-            {currentStatus === 'pending' && (
-              <TouchableOpacity
-                style={styles.requeryButton}
-                onPress={handleRequery}
-                disabled={requerying}
-              >
-                {requerying ? (
-                  <ActivityIndicator color={WHITE} />
-                ) : (
-                  <Text style={styles.requeryButtonText}>
-                    Check Transaction Status
-                  </Text>
-                )}
-              </TouchableOpacity>
-            )}
+            {currentStatus === 'pending' &&
+              !!getTransactionReference(transactionResult) && (
+                <TouchableOpacity
+                  style={styles.requeryButton}
+                  onPress={handleRequery}
+                  disabled={requerying}
+                >
+                  {requerying ? (
+                    <ActivityIndicator color={WHITE} />
+                  ) : (
+                    <Text style={styles.requeryButtonText}>
+                      Check Transaction Status
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              )}
 
             <TouchableOpacity
               style={styles.resultButton}
@@ -1417,6 +1608,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: BACKGROUND,
+  },
+  flex: {
+    flex: 1,
   },
   header: {
     height: 62,
@@ -1473,7 +1667,34 @@ const styles = StyleSheet.create({
     color: MUTED,
     lineHeight: 22,
     marginTop: 10,
-    marginBottom: 30,
+    marginBottom: 24,
+  },
+  pendingBanner: {
+    backgroundColor: '#FFF7E5',
+    borderWidth: 1,
+    borderColor: '#F3DC9C',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
+  },
+  pendingBannerText: {
+    color: '#765817',
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  unlockButton: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 13,
+    borderRadius: 9,
+    backgroundColor: GREEN,
+  },
+  unlockButtonText: {
+    color: WHITE,
+    fontSize: 12,
+    fontWeight: '800',
   },
   sectionTitle: {
     fontSize: 16,
@@ -1502,35 +1723,31 @@ const styles = StyleSheet.create({
     backgroundColor: '#F2F8EF',
   },
   providerIcon: {
-  width: 130,
-  height: 58,
-  borderRadius: 10,
-  backgroundColor: WHITE,
-  justifyContent: 'center',
-  alignItems: 'center',
-  marginRight: 14,
-  overflow: 'hidden',
-},
-
-providerLogo: {
-  width: '100%',
-  height: '100%',
-},
-
-smileLogo: {
-  width: 126,
-  height: 42,
-},
-
-spectranetLogo: {
-  width: 126,
-  height: 52,
-},
-
-providerIconText: {
-  color: GREEN,
-  fontSize: 24,
-  fontWeight: '900',
+    width: 130,
+    height: 58,
+    borderRadius: 10,
+    backgroundColor: WHITE,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 14,
+    overflow: 'hidden',
+  },
+  providerLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  smileLogo: {
+    width: 126,
+    height: 42,
+  },
+  spectranetLogo: {
+    width: 126,
+    height: 52,
+  },
+  providerIconText: {
+    color: GREEN,
+    fontSize: 22,
+    fontWeight: '900',
   },
   providerDetails: {
     flex: 1,
@@ -1811,8 +2028,8 @@ providerIconText: {
   pinContainer: {
     flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingTop: 96,
     paddingBottom: 24,
     backgroundColor: WHITE,
   },
@@ -1831,7 +2048,7 @@ providerIconText: {
   pinSummary: {
     width: '100%',
     alignItems: 'center',
-    marginTop: 34,
+    marginTop: 28,
     marginBottom: 12,
   },
   pinPlanName: {
@@ -1851,21 +2068,29 @@ providerIconText: {
     color: GREEN,
     marginTop: 10,
   },
+  pinBoxesWrap: {
+    marginTop: 32,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pinBoxesRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 12,
-    marginTop: 36,
   },
   pinBox: {
-    width: 40,
-    height: 40,
+    width: 46,
+    height: 48,
     borderWidth: 1.5,
-    borderColor: GREEN,
-    borderRadius: 9,
+    borderColor: BORDER,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: BACKGROUND,
+  },
+  pinBoxActive: {
+    borderColor: GREEN,
   },
   pinDigit: {
     fontSize: 21,
@@ -1873,12 +2098,8 @@ providerIconText: {
     color: TEXT,
   },
   hiddenPinInput: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
+    ...StyleSheet.absoluteFillObject,
     opacity: 0,
-    color: 'transparent',
-    backgroundColor: 'transparent',
   },
   confirmButton: {
     width: '100%',
@@ -1944,7 +2165,13 @@ providerIconText: {
     borderRadius: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: BACKGROUND,
+    backgroundColor: '#EAF5EE',
+  },
+  failedResultIcon: {
+    backgroundColor: '#FCECEC',
+  },
+  pendingResultIcon: {
+    backgroundColor: '#FFF7E5',
   },
   resultIconText: {
     fontSize: 30,
