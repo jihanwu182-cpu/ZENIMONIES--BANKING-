@@ -36,8 +36,12 @@
     "inlineCss": true,
     "crawl": false,
     "include": [
-      "/"
+      "/",
+      "/about",
+      "/privacy",
+      "/terms"
     ],
+    "skipThirdPartyRequests": true,
     "puppeteerArgs": [
       "--no-sandbox",
       "--disable-setuid-sandbox"
