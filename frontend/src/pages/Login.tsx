@@ -923,27 +923,82 @@ const Login: React.FC = () => {
                 padding: '13px',
                 borderRadius: '13px',
                 background: '#F2F7F4',
-                border: '1px solid #
-DCE8E2',
-color: '#526B60',
-fontSize: '12px',
-lineHeight: 1.5,
-textAlign: 'center',
-}}
->
-Passkey authentication has reached the maximum number of failed attempts.
-Please use your password to sign in.
+                border: '1px solid #DCE8E2',
+                color: '#526B60',
+                fontSize: '12px',
+                lineHeight: 1.5,
+                textAlign: 'center',
+              }}
+            >
+              Passkey authentication has reached the maximum number of failed attempts.
+              Please use your password to sign in.
+            </div>
+          )}
 
-)}
-Don't have a Zenimonies account?
-{' '}
-Create an accountSecurity notice:
-{' '}
-Never share your password, OTP or Passkey information with anyone.
-Zenimonies will never ask you to send your security credentials to
-another person.
-</div>
-  
-);
+          <div
+            style={{
+              marginTop: '24px',
+              paddingTop: '20px',
+              borderTop: '1px solid #E7EFEB',
+              textAlign: 'center',
+            }}
+          >
+            <span style={{ color: '#6F8279', fontSize: '13px' }}>
+              Don't have a Zenimonies account?
+            </span>{' '}
+
+            <Link
+              to="/register"
+              style={{
+                color: '#08784F',
+                fontSize: '13px',
+                fontWeight: 900,
+                textDecoration: 'none',
+              }}
+            >
+              Create an account
+            </Link>
+          </div>
+
+          <div
+            style={{
+              marginTop: '25px',
+              padding: '16px 14px',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '12px',
+              borderRadius: '17px',
+              background: '#EFFAF5',
+              color: '#456B5B',
+            }}
+          >
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                minWidth: '42px',
+                borderRadius: '50%',
+                background: '#D7F3E5',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#08784F',
+              }}
+            >
+              <ShieldIcon />
+            </div>
+
+            <div style={{ fontSize: '12px', lineHeight: 1.5 }}>
+              <strong style={{ color: '#155B43' }}>Security notice:</strong>{' '}
+              Never share your password, OTP or Passkey information with anyone.
+              Zenimonies will never ask you to send your security credentials to
+              another person.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 };
+
 export default Login;
