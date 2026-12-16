@@ -1,4 +1,3 @@
-
 import React from 'react';
 
 import {
@@ -19,6 +18,8 @@ import {
 
 import Home from './pages/Home.tsx';
 import About from './pages/About.tsx';
+import PrivacyPolicy from './pages/PrivacyPolicy.tsx';
+import TermsOfService from './pages/TermsOfService.tsx';
 
 // ==================== AUTHENTICATION ====================
 
@@ -77,6 +78,7 @@ import Betting from './pages/Betting.tsx';
 import Education from './pages/Education.tsx';
 import Insurance from './pages/Insurance.tsx';
 import ElectricityProcessing from './pages/ElectricityProcessing.tsx';
+
 // ==================== OTHER SERVICES ====================
 
 import VirtualCard from './pages/VirtualCard.tsx';
@@ -672,11 +674,11 @@ const CustomerRoutes: React.FC = () => {
         <Route
           path="/electricity/processing"
           element={<ElectricityProcessing />}
-       />
-        
+        />
+
         <Route
-           path="/electricity/success"
-           element={<TransactionReceipt />}
+          path="/electricity/success"
+          element={<TransactionReceipt />}
         />
 
         <Route path="/statement" element={<Statement />} />
@@ -829,7 +831,7 @@ const CustomerRoutes: React.FC = () => {
 // /customer-care/*
 //     → CustomerCareRoutes
 //
-// / and /about
+// /, /about, /privacy, /terms
 //     → Public ZENIMONIES website
 //
 // Everything else
@@ -866,22 +868,26 @@ const AppRouter: React.FC = () => {
 
   // ==========================================================
   // PUBLIC ZENIMONIES CORPORATE WEBSITE
-  //
-  // IMPORTANT:
-  // This is outside SessionGuard.
-  // Visitors can access the website without logging in.
+  // Outside SessionGuard so AWS reviewers and visitors can access
+  // without logging in.
   // ==========================================================
-// ==========================================================
-// PUBLIC ZENIMONIES CORPORATE WEBSITE
-// ==========================================================
 
-if (pathname === '/') {
-  return <Home />;
-}
+  if (pathname === '/') {
+    return <Home />;
+  }
 
-if (pathname === '/about') {
-  return <About />;
-}
+  if (pathname === '/about') {
+    return <About />;
+  }
+
+  if (pathname === '/privacy') {
+    return <PrivacyPolicy />;
+  }
+
+  if (pathname === '/terms') {
+    return <TermsOfService />;
+  }
+
   // ==========================================================
   // NORMAL CUSTOMER BANKING
   // ==========================================================
