@@ -984,7 +984,7 @@ const About: React.FC = () => {
                 <div>
                   <small>Registered Office</small>
                   <strong>
-                    No. 8, 3Brimoh Bello Street,
+                    No. 8, Brimoh Bello Street,
                     Benin City, Edo State, Nigeria.
                   </strong>
                 </div>
@@ -1031,6 +1031,8 @@ const About: React.FC = () => {
             <nav className="zen-about-footer-links">
               <Link to="/">Home</Link>
               <Link to="/about">About Us</Link>
+              <Link to="/privacy">Privacy Policy</Link>
+              <Link to="/terms">Terms of Service</Link>
               <Link to="/login">Sign In</Link>
               <Link to="/register">Create Account</Link>
               <a href="#company-contact">Contact</a>
@@ -1046,7 +1048,7 @@ const About: React.FC = () => {
 
               <p>
                 <strong>CAC Registered Address:</strong> No. 8,
-                3Brimoh Bello Street, Benin City, Edo State, Nigeria.
+                Brimoh Bello Street, Benin City, Edo State, Nigeria.
               </p>
 
               <p>
