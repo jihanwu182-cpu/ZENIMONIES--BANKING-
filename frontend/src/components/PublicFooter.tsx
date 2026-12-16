@@ -41,7 +41,7 @@ const PublicFooter: React.FC = () => {
                 ZENIMONIES DIGITAL SERVICES LIMITED (RC: 9974898)
               </strong>
               <br />
-              CAC Registered Address: No. 8, 3Brimoh Bello Street, Benin City, Edo State,
+              CAC Registered Address: No. 8, Brimoh Bello Street, Benin City, Edo State,
               Nigeria.
               <br />
               Email: info@zenimonies.com | Support: support@zenimonies.com
