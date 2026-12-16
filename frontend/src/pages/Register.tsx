@@ -91,6 +91,7 @@ const Register: React.FC = () => {
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
 
   // ==========================================================
   // UI STATE
@@ -188,6 +189,13 @@ const Register: React.FC = () => {
     if (loading) return;
 
     resetMessages();
+
+    if (!acceptedPolicies) {
+      setError(
+        'Please agree to the Terms of Service and Privacy Policy before continuing.'
+      );
+      return;
+    }
 
     const cleanPhoneNumber = cleanPhone(phone);
 
@@ -469,6 +477,13 @@ const Register: React.FC = () => {
 
     resetMessages();
 
+    if (!acceptedPolicies) {
+      setError(
+        'Please agree to the Terms of Service and Privacy Policy to create your account.'
+      );
+      return;
+    }
+
     if (!phoneVerified || !emailVerified) {
       setError(
         'Both your phone number and email address must be verified.'
@@ -640,7 +655,9 @@ const Register: React.FC = () => {
         {/* BRAND */}
 
         <div style={brandStyle}>
-          <div style={brandNameStyle}>ZENIMONIES</div>
+          <Link to="/" style={brandLinkStyle}>
+            ZENIMONIES
+          </Link>
         </div>
 
         {/* HEADING */}
@@ -738,10 +755,41 @@ const Register: React.FC = () => {
               We will send a one-time verification code to this number.
             </p>
 
+            <label style={consentLabelStyle}>
+              <input
+                type="checkbox"
+                checked={acceptedPolicies}
+                onChange={(event) => setAcceptedPolicies(event.target.checked)}
+                disabled={loading}
+                style={checkboxStyle}
+              />
+              <span>
+                I have read and agree to ZENIMONIES&apos;{' '}
+                <Link
+                  to="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={inlinePolicyLinkStyle}
+                >
+                  Terms of Service
+                </Link>{' '}
+                and{' '}
+                <Link
+                  to="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={inlinePolicyLinkStyle}
+                >
+                  Privacy Policy
+                </Link>
+                .
+              </span>
+            </label>
+
             <button
               type="submit"
-              disabled={loading}
-              style={buttonStyle(loading)}
+              disabled={loading || !acceptedPolicies}
+              style={buttonStyle(loading || !acceptedPolicies)}
             >
               {loading ? 'Sending code...' : 'Send verification code'}
             </button>
@@ -984,6 +1032,16 @@ const Register: React.FC = () => {
           </Link>
         </div>
 
+        <div style={legalLinksRowStyle}>
+          <Link to="/terms" style={legalFooterLinkStyle}>
+            Terms of Service
+          </Link>
+          <span>•</span>
+          <Link to="/privacy" style={legalFooterLinkStyle}>
+            Privacy Policy
+          </Link>
+        </div>
+
         <div style={securityStyle}>
           SECURE REGISTRATION • ZENIMONIES
         </div>
@@ -1023,11 +1081,12 @@ const brandStyle: React.CSSProperties = {
   marginBottom: 28,
 };
 
-const brandNameStyle: React.CSSProperties = {
+const brandLinkStyle: React.CSSProperties = {
   color: '#138a4b',
   fontSize: 30,
   fontWeight: 900,
   letterSpacing: '-0.8px',
+  textDecoration: 'none',
 };
 
 const eyebrowStyle: React.CSSProperties = {
@@ -1158,8 +1217,38 @@ const smallNoteStyle: React.CSSProperties = {
   fontSize: 11,
 };
 
+const consentLabelStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: 10,
+  marginBottom: 17,
+  padding: '12px 13px',
+  borderRadius: 11,
+  background: '#f7faf8',
+  border: '1px solid #dce8e0',
+  color: '#1f2937',
+  fontSize: 12,
+  lineHeight: 1.55,
+  cursor: 'pointer',
+};
+
+const checkboxStyle: React.CSSProperties = {
+  marginTop: 3,
+  width: 16,
+  height: 16,
+  accentColor: '#138a4b',
+  cursor: 'pointer',
+  flexShrink: 0,
+};
+
+const inlinePolicyLinkStyle: React.CSSProperties = {
+  color: '#138a4b',
+  fontWeight: 800,
+  textDecoration: 'underline',
+};
+
 const noteStyle: React.CSSProperties = {
-  margin: '0 0 17px',
+  margin: '0 0 15px',
   color: '#718078',
   fontSize: 12,
   lineHeight: 1.6,
@@ -1177,18 +1266,18 @@ const verifiedBoxStyle: React.CSSProperties = {
   lineHeight: 1.8,
 };
 
-const buttonStyle = (loading: boolean): React.CSSProperties => ({
+const buttonStyle = (disabled: boolean): React.CSSProperties => ({
   width: '100%',
   minHeight: 52,
   padding: '13px 16px',
   border: 0,
   borderRadius: 11,
-  background: loading ? '#7bbd9b' : '#138a4b',
+  background: disabled ? '#7bbd9b' : '#138a4b',
   color: '#ffffff',
   fontSize: 15,
   fontWeight: 800,
-  cursor: loading ? 'not-allowed' : 'pointer',
-  boxShadow: '0 6px 16px rgba(19, 138, 75, 0.16)',
+  cursor: disabled ? 'not-allowed' : 'pointer',
+  boxShadow: disabled ? 'none' : '0 6px 16px rgba(19, 138, 75, 0.16)',
 });
 
 const errorStyle: React.CSSProperties = {
@@ -1248,8 +1337,24 @@ const loginLinkStyle: React.CSSProperties = {
   textDecoration: 'none',
 };
 
+const legalLinksRowStyle: React.CSSProperties = {
+  marginTop: 14,
+  display: 'flex',
+  justifyContent: 'center',
+  alignItems: 'center',
+  gap: 10,
+  color: '#98a69d',
+  fontSize: 12,
+};
+
+const legalFooterLinkStyle: React.CSSProperties = {
+  color: '#58766A',
+  fontWeight: 700,
+  textDecoration: 'none',
+};
+
 const securityStyle: React.CSSProperties = {
-  marginTop: 20,
+  marginTop: 16,
   paddingTop: 15,
   borderTop: '1px solid #edf0f2',
   textAlign: 'center',
