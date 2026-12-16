@@ -1,4 +1,3 @@
-
 import React, { FormEvent, useEffect, useState } from 'react';
 import axios, { AxiosError } from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,7 +9,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 const API_URL =
   process.env.REACT_APP_API_URL ||
-  'https://zenimonies-banking.onrender.com';
+  'https://onrender.com';
 
 const AUTH_URL = `${API_URL}/api/auth`;
 
