@@ -1,4 +1,6 @@
+
 import React from 'react';
+
 import {
   BrowserRouter,
   Routes,
@@ -14,10 +16,12 @@ import {
 // ============================================================
 
 // ==================== PUBLIC WEBSITE ====================
+
 import Home from './pages/Home.tsx';
 import About from './pages/About.tsx';
 
 // ==================== AUTHENTICATION ====================
+
 import Login from './pages/Login.tsx';
 import CustomerCareLogin from './pages/CustomerCareLogin.tsx';
 import Register from './pages/Register.tsx';
@@ -25,11 +29,13 @@ import ForgotPassword from './pages/ForgotPassword.tsx';
 import ResetPassword from './pages/ResetPassword.tsx';
 
 // ==================== DASHBOARDS ====================
+
 import Dashboard from './pages/Dashboard.tsx';
 import BusinessDashboard from './pages/BusinessDashboard.tsx';
 import Business from './pages/Business.tsx';
 
 // ==================== ACCOUNT ====================
+
 import Profile from './pages/Profile.tsx';
 import Settings from './pages/Settings.tsx';
 import KYC from './pages/KYC.tsx';
@@ -37,10 +43,12 @@ import VerifyPhone from './pages/VerifyPhone.tsx';
 import VerifyOTP from './pages/VerifyOTP.tsx';
 
 // ==================== SECURITY ====================
+
 import PasskeySecurity from './pages/PasskeySecurity.tsx';
 import AccountLocked from './pages/AccountLocked.tsx';
 
 // ==================== MONEY ====================
+
 import Transfer from './pages/Transfer.tsx';
 import ToBank from './pages/ToBank.tsx';
 import Deposit from './pages/Deposit.tsx';
@@ -54,6 +62,7 @@ import Beneficiaries from './pages/Beneficiaries.tsx';
 import Wallet from './pages/Wallet.tsx';
 
 // ==================== PAYMENTS ====================
+
 import Airtime from './pages/Airtime.tsx';
 import Data from './pages/Data.tsx';
 import OtherBills from './pages/OtherBills.tsx';
@@ -68,8 +77,8 @@ import Betting from './pages/Betting.tsx';
 import Education from './pages/Education.tsx';
 import Insurance from './pages/Insurance.tsx';
 import ElectricityProcessing from './pages/ElectricityProcessing.tsx';
-
 // ==================== OTHER SERVICES ====================
+
 import VirtualCard from './pages/VirtualCard.tsx';
 import Savings from './pages/Savings.tsx';
 import Notifications from './pages/Notifications.tsx';
@@ -79,14 +88,17 @@ import Support from './pages/Support.tsx';
 import ThemeProvider from './theme/Theme.tsx';
 
 // ==================== ADMIN ====================
+
 import AdminLogin from './pages/AdminLogin.tsx';
 import Admin from './pages/AdminDashboard.tsx';
 import AirtimeReconciliation from './pages/AirtimeReconciliation.tsx';
 
 // ==================== CUSTOMER CARE ====================
+
 import CustomerCareDashboard from './pages/CustomerCareDashboard.tsx';
 
 // ==================== SESSION ====================
+
 import SessionGuard from './components/SessionGuard.tsx';
 
 // ============================================================
@@ -110,7 +122,11 @@ class AdminErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('ZENIMONIES admin dashboard render error:', error, info);
+    console.error(
+      'ZENIMONIES admin dashboard render error:',
+      error,
+      info
+    );
   }
 
   render() {
@@ -129,6 +145,7 @@ class AdminErrorBoundary extends React.Component<
         >
           <h2>ZENIMONIES Admin Dashboard</h2>
           <p>The dashboard encountered a display error.</p>
+
           <p
             style={{
               padding: 12,
@@ -139,6 +156,7 @@ class AdminErrorBoundary extends React.Component<
           >
             <strong>Error details:</strong> {this.state.message}
           </p>
+
           <button onClick={() => window.location.reload()}>
             Reload dashboard
           </button>
@@ -154,14 +172,18 @@ class AdminErrorBoundary extends React.Component<
 // ADMIN ROUTE GUARD
 // ============================================================
 
-const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const AdminRoute: React.FC = () => {
   const adminToken = localStorage.getItem('adminToken');
 
   if (!adminToken) {
     return <Navigate to="/admin/login" replace />;
   }
 
-  return <AdminErrorBoundary>{children}</AdminErrorBoundary>;
+  return (
+    <AdminErrorBoundary>
+      <Admin />
+    </AdminErrorBoundary>
+  );
 };
 
 // ============================================================
@@ -236,6 +258,7 @@ const ServicePage: React.FC<ServicePageProps> = ({
             >
               Z
             </div>
+
             <div>
               <div
                 style={{
@@ -246,6 +269,7 @@ const ServicePage: React.FC<ServicePageProps> = ({
               >
                 Zenimonies
               </div>
+
               <div
                 style={{
                   fontSize: '9px',
@@ -415,31 +439,29 @@ const ServicePage: React.FC<ServicePageProps> = ({
 };
 
 // ============================================================
-// ADMIN ROUTES (/admin/*)
+// ADMIN ROUTES
+// SessionGuard is NOT mounted here.
 // ============================================================
 
 const AdminRoutes: React.FC = () => {
   return (
     <Routes>
-      <Route path="login" element={<AdminLogin />} />
-      <Route index element={<Navigate to="dashboard" replace />} />
+      <Route path="/admin/login" element={<AdminLogin />} />
+
       <Route
-        path="dashboard"
-        element={
-          <AdminRoute>
-            <Admin />
-          </AdminRoute>
-        }
+        path="/admin"
+        element={<Navigate to="/admin/dashboard" replace />}
       />
+
       <Route
-        path="airtime-reconciliation"
-        element={
-          <AdminRoute>
-            <AirtimeReconciliation />
-          </AdminRoute>
-        }
+        path="/admin/dashboard"
+        element={<AdminRoute />}
       />
-      <Route path="*" element={<Navigate to="login" replace />} />
+
+      <Route
+        path="*"
+        element={<Navigate to="/admin/login" replace />}
+      />
     </Routes>
   );
 };
@@ -449,18 +471,29 @@ const AdminRoutes: React.FC = () => {
 // ============================================================
 
 const CustomerCareRoute: React.FC = () => {
-  let user: { role?: string } | null = null;
+  let user: any = null;
 
   try {
     const storedUser = localStorage.getItem('zenimonies_user');
+
     if (storedUser) {
       user = JSON.parse(storedUser);
     }
   } catch (error) {
-    console.error('Unable to read stored Customer Care user:', error);
+    console.error(
+      'Unable to read stored Customer Care user:',
+      error
+    );
   }
 
-  const role = String(user?.role || '').trim().toLowerCase();
+  const role = String(user?.role || '')
+    .trim()
+    .toLowerCase();
+
+  console.log(
+    'ZENIMONIES Customer Care route check:',
+    { role, user }
+  );
 
   if (role === 'customer_care') {
     return <CustomerCareDashboard />;
@@ -474,110 +507,273 @@ const CustomerCareRoute: React.FC = () => {
 };
 
 // ============================================================
-// CUSTOMER CARE ROUTES (/customer-care/*)
+// CUSTOMER CARE ROUTES
+// NOT INSIDE SESSION GUARD
 // ============================================================
 
 const CustomerCareRoutes: React.FC = () => {
   return (
     <Routes>
-      <Route path="login" element={<CustomerCareLogin />} />
-      <Route index element={<CustomerCareRoute />} />
-      <Route path="*" element={<Navigate to="login" replace />} />
+      <Route
+        path="/customer-care/login"
+        element={<CustomerCareLogin />}
+      />
+
+      <Route
+        path="/customer-care"
+        element={<CustomerCareRoute />}
+      />
+
+      <Route
+        path="*"
+        element={<Navigate to="/customer-care/login" replace />}
+      />
     </Routes>
   );
 };
 
 // ============================================================
-// CUSTOMER BANKING ROUTES (Wrapped in SessionGuard)
+// CUSTOMER BANKING ROUTES
+// SessionGuard remains in place.
+// PUBLIC WEBSITE IS NOT INSIDE THIS COMPONENT.
 // ============================================================
 
 const CustomerRoutes: React.FC = () => {
   return (
     <SessionGuard>
       <Routes>
+
         {/* ================= AUTHENTICATION ================= */}
-        <Route path="login" element={<Login />} />
-        <Route path="register" element={<Register />} />
-        <Route path="forgot-password" element={<ForgotPassword />} />
-        <Route path="reset-password" element={<ResetPassword />} />
+
+        <Route path="/login" element={<Login />} />
+
+        <Route path="/register" element={<Register />} />
+
+        <Route
+          path="/forgot-password"
+          element={<ForgotPassword />}
+        />
+
+        <Route
+          path="/reset-password"
+          element={<ResetPassword />}
+        />
 
         {/* ================= SECURITY ================= */}
-        <Route path="passkey-security" element={<PasskeySecurity />} />
-        <Route path="account-locked" element={<AccountLocked />} />
+
+        <Route
+          path="/passkey-security"
+          element={<PasskeySecurity />}
+        />
+
+        <Route
+          path="/account-locked"
+          element={<AccountLocked />}
+        />
 
         {/* ================= PERSONAL DASHBOARD ================= */}
-        <Route path="dashboard" element={<Dashboard />} />
+
+        <Route
+          path="/dashboard"
+          element={<Dashboard />}
+        />
 
         {/* ================= BUSINESS BANKING ================= */}
-        <Route path="business/dashboard/:id" element={<BusinessDashboard />} />
+
         <Route
-          path="business/:id/transactions"
+          path="/business/dashboard/:id"
+          element={<BusinessDashboard />}
+        />
+
+        <Route
+          path="/business/:id/transactions"
           element={<BusinessTransactions />}
         />
-        <Route path="business/:id/:section" element={<BusinessServicePage />} />
-        <Route path="business/:id" element={<Navigate to="/business" replace />} />
-        <Route path="business" element={<Business />} />
 
-        {/* ================= NOTIFICATIONS & SUPPORT ================= */}
-        <Route path="notifications" element={<Notifications />} />
-        <Route path="help-center" element={<HelpCenter />} />
-        <Route path="support" element={<Support />} />
+        <Route
+          path="/business/:id/:section"
+          element={<BusinessServicePage />}
+        />
+
+        <Route
+          path="/business/:id"
+          element={<Navigate to="/business" replace />}
+        />
+
+        <Route
+          path="/business"
+          element={<Business />}
+        />
+
+        {/* ================= NOTIFICATIONS ================= */}
+
+        <Route
+          path="/notifications"
+          element={<Notifications />}
+        />
+
+        {/* ================= HELP CENTER ================= */}
+
+        <Route
+          path="/help-center"
+          element={<HelpCenter />}
+        />
+
+        {/* ================= CUSTOMER SUPPORT ================= */}
+
+        <Route
+          path="/support"
+          element={<Support />}
+        />
 
         {/* ================= ACCOUNT ================= */}
-        <Route path="profile" element={<Profile />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="kyc" element={<KYC />} />
-        <Route path="verify-phone" element={<VerifyPhone />} />
-        <Route path="verify-otp" element={<VerifyOTP />} />
+
+        <Route path="/profile" element={<Profile />} />
+
+        <Route path="/settings" element={<Settings />} />
+
+        <Route path="/kyc" element={<KYC />} />
+
+        <Route
+          path="/verify-phone"
+          element={<VerifyPhone />}
+        />
+
+        <Route
+          path="/verify-otp"
+          element={<VerifyOTP />}
+        />
 
         {/* ================= MONEY ================= */}
-        <Route path="transfer" element={<Transfer />} />
-        <Route path="to-bank" element={<ToBank />} />
+
+        <Route path="/transfer" element={<Transfer />} />
+
+        <Route path="/to-bank" element={<ToBank />} />
+
         <Route
-          path="transfer-confirmation"
+          path="/transfer-confirmation"
           element={<TransferConfirmation />}
         />
-        <Route path="deposit" element={<Deposit />} />
-        <Route path="withdraw" element={<Withdraw />} />
-        <Route path="transactions" element={<Transactions />} />
-        <Route path="transaction-receipt" element={<TransactionReceipt />} />
-        <Route path="statement" element={<Statement />} />
-        <Route path="beneficiaries" element={<Beneficiaries />} />
-        <Route path="wallet" element={<Wallet />} />
-        <Route path="virtual-card" element={<VirtualCard />} />
 
-        {/* ================= PAYMENTS & BILLS ================= */}
-        <Route path="airtime" element={<Airtime />} />
-        <Route path="data" element={<Data />} />
-        <Route path="tv-subscription" element={<TVSubscription />} />
-        <Route path="tv" element={<TVSubscription />} />
-        <Route path="bills" element={<Bills />} />
-        <Route path="bills/internet" element={<InternetBills />} />
-        <Route path="bills/other" element={<OtherBills />} />
-        <Route path="gift-cards" element={<GiftCards />} />
-        <Route path="education" element={<Education />} />
-        <Route path="insurance" element={<Insurance />} />
-        <Route path="betting" element={<Betting />} />
+        <Route path="/deposit" element={<Deposit />} />
+
+        <Route path="/withdraw" element={<Withdraw />} />
+
+        <Route
+          path="/transactions"
+          element={<Transactions />}
+        />
+
+        <Route
+          path="/transaction-receipt"
+          element={<TransactionReceipt />}
+        />
+
+        <Route
+          path="/electricity/processing"
+          element={<ElectricityProcessing />}
+       />
+        
+        <Route
+           path="/electricity/success"
+           element={<TransactionReceipt />}
+        />
+
+        <Route path="/statement" element={<Statement />} />
+
+        <Route
+          path="/beneficiaries"
+          element={<Beneficiaries />}
+        />
+
+        {/* ================= WALLET ================= */}
+
+        <Route path="/wallet" element={<Wallet />} />
+
+        {/* ================= VIRTUAL CARD ================= */}
+
+        <Route
+          path="/virtual-card"
+          element={<VirtualCard />}
+        />
+
+        {/* ================= AIRTIME ================= */}
+
+        <Route path="/airtime" element={<Airtime />} />
+
+        {/* ================= DATA ================= */}
+
+        <Route path="/data" element={<Data />} />
+
+        {/* ================= TV ================= */}
+
+        <Route
+          path="/tv-subscription"
+          element={<TVSubscription />}
+        />
+
+        <Route path="/tv" element={<TVSubscription />} />
+
+        {/* ================= BILLS ================= */}
+
+        <Route path="/bills" element={<Bills />} />
+
+        <Route
+          path="/bills/internet"
+          element={<InternetBills />}
+        />
+
+        <Route
+          path="/bills/other"
+          element={<OtherBills />}
+        />
+
+        {/* ================= GIFT CARDS ================= */}
+
+        <Route
+          path="/gift-cards"
+          element={<GiftCards />}
+        />
 
         {/* ================= ELECTRICITY ================= */}
-        <Route path="electricity" element={<Electricity />} />
+
         <Route
-          path="electricity/verification"
+          path="/electricity"
+          element={<Electricity />}
+        />
+
+        <Route
+          path="/electricity/verification"
           element={<ElectricityVerification />}
         />
+
         <Route
-          path="electricity/payment-confirmation"
+          path="/electricity/payment-confirmation"
           element={<ElectricityPaymentConfirmation />}
         />
-        <Route
-          path="electricity/processing"
-          element={<ElectricityProcessing />}
-        />
-        <Route path="electricity/success" element={<TransactionReceipt />} />
 
-        {/* ================= SAVINGS & MORE ================= */}
+        {/* ================= EDUCATION ================= */}
+
         <Route
-          path="safebox"
+          path="/education"
+          element={<Education />}
+        />
+
+        {/* ================= INSURANCE ================= */}
+
+        <Route
+          path="/insurance"
+          element={<Insurance />}
+        />
+
+        {/* ================= BETTING ================= */}
+
+        <Route path="/betting" element={<Betting />} />
+
+        {/* ================= SAVINGS ================= */}
+
+        <Route
+          path="/safebox"
           element={
             <ServicePage
               title="SafeBox"
@@ -586,9 +782,16 @@ const CustomerRoutes: React.FC = () => {
             />
           }
         />
-        <Route path="savings" element={<Savings />} />
+
         <Route
-          path="more"
+          path="/savings"
+          element={<Savings />}
+        />
+
+        {/* ================= MORE ================= */}
+
+        <Route
+          path="/more"
           element={
             <ServicePage
               title="More Services"
@@ -598,11 +801,92 @@ const CustomerRoutes: React.FC = () => {
           }
         />
 
+        {/* ================= AIRTIME RECONCILIATION ================= */}
+
+        <Route
+          path="/airtime-reconciliation"
+          element={<AirtimeReconciliation />}
+        />
+
         {/* ================= FALLBACK ================= */}
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+
+        <Route
+          path="*"
+          element={<Navigate to="/dashboard" replace />}
+        />
+
       </Routes>
     </SessionGuard>
   );
+};
+
+// ============================================================
+// MAIN ROUTER SWITCH
+//
+// /admin/*
+//     → AdminRoutes
+//
+// /customer-care/*
+//     → CustomerCareRoutes
+//
+// / and /about
+//     → Public ZENIMONIES website
+//
+// Everything else
+//     → CustomerRoutes
+// ============================================================
+
+const AppRouter: React.FC = () => {
+  const location = useLocation();
+  const pathname = location.pathname;
+
+  // ==========================================================
+  // ADMIN WORKSPACE
+  // ==========================================================
+
+  const isAdminRoute =
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/');
+
+  if (isAdminRoute) {
+    return <AdminRoutes />;
+  }
+
+  // ==========================================================
+  // CUSTOMER CARE WORKSPACE
+  // ==========================================================
+
+  const isCustomerCareRoute =
+    pathname === '/customer-care' ||
+    pathname.startsWith('/customer-care/');
+
+  if (isCustomerCareRoute) {
+    return <CustomerCareRoutes />;
+  }
+
+  // ==========================================================
+  // PUBLIC ZENIMONIES CORPORATE WEBSITE
+  //
+  // IMPORTANT:
+  // This is outside SessionGuard.
+  // Visitors can access the website without logging in.
+  // ==========================================================
+// ==========================================================
+// PUBLIC ZENIMONIES CORPORATE WEBSITE
+// ==========================================================
+
+if (pathname === '/') {
+  return <Home />;
+}
+
+if (pathname === '/about') {
+  return <About />;
+}
+  // ==========================================================
+  // NORMAL CUSTOMER BANKING
+  // ==========================================================
+
+  return <CustomerRoutes />;
 };
 
 // ============================================================
@@ -613,20 +897,7 @@ const App: React.FC = () => {
   return (
     <ThemeProvider>
       <BrowserRouter>
-        <Routes>
-          {/* Public Corporate Website */}
-          <Route path="/" element={<Home />} />
-          <Route path="/about" element={<About />} />
-
-          {/* Admin Workspace */}
-          <Route path="/admin/*" element={<AdminRoutes />} />
-
-          {/* Customer Care Workspace */}
-          <Route path="/customer-care/*" element={<CustomerCareRoutes />} />
-
-          {/* Customer Banking Workspace */}
-          <Route path="/*" element={<CustomerRoutes />} />
-        </Routes>
+        <AppRouter />
       </BrowserRouter>
     </ThemeProvider>
   );
