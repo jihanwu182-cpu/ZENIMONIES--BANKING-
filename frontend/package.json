@@ -22,30 +22,11 @@
     "react-scripts": "^5.0.1",
     "typescript": "^4.9.5"
   },
-  "devDependencies": {
-    "react-snap": "^1.23.0"
-  },
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
-    "postbuild": "react-snap",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
-  },
-  "reactSnap": {
-    "inlineCss": true,
-    "crawl": false,
-    "include": [
-      "/",
-      "/about",
-      "/privacy",
-      "/terms"
-    ],
-    "skipThirdPartyRequests": true,
-    "puppeteerArgs": [
-      "--no-sandbox",
-      "--disable-setuid-sandbox"
-    ]
   },
   "eslintConfig": {
     "extends": [
