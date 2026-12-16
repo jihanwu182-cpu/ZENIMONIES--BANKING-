@@ -1,7 +1,7 @@
-
-import React from 'react';
+import React, { useMemo } from 'react';
 
 import {
+  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -33,7 +33,7 @@ const displayValue = (
     return fallback;
   }
 
-  return String(value);
+  return String(value).trim();
 };
 
 const getInitials = (name: string): string => {
@@ -59,13 +59,16 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setPreference,
   } = useTheme();
 
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
-  const fullName =
-    user?.full_name ||
-    user?.name ||
-    'ZENIMONIES Customer';
+  const rawName =
+    user?.full_name !== undefined &&
+    user?.full_name !== null &&
+    String(user.full_name).trim() !== ''
+      ? user.full_name
+      : user?.name;
 
+  const fullName = displayValue(rawName, 'ZENIMONIES Customer');
   const email = displayValue(user?.email);
   const phone = displayValue(user?.phone);
 
@@ -75,32 +78,47 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     user?.verification_level ??
     user?.kyc_level;
 
-  const verificationStatus =
+  const hasVerificationLevel =
+    verificationLevel !== undefined &&
+    verificationLevel !== null &&
+    String(verificationLevel).trim() !== '';
+
+  const verificationStatus = displayValue(
     account?.kyc_status ||
-    user?.kyc_status ||
-    user?.verification_status ||
-    'Pending';
-
-  const accountNumber = displayValue(
-    account?.account_number
+      user?.kyc_status ||
+      user?.verification_status,
+    'Pending'
   );
 
-  const accountStatus = displayValue(
-    account?.status,
-    'Active'
-  );
+  const normalizedKycStatus = verificationStatus.toLowerCase();
+  const kycStatusColor = ['approved', 'verified'].includes(
+    normalizedKycStatus
+  )
+    ? colors.success
+    : ['rejected', 'failed'].includes(normalizedKycStatus)
+    ? colors.error || colors.warning
+    : colors.warning;
+
+  const accountNumber = displayValue(account?.account_number);
+  const accountStatus = displayValue(account?.status, 'Active');
+  const accountStatusColor =
+    accountStatus.toLowerCase() === 'active'
+      ? colors.success
+      : colors.error || colors.warning;
 
   const addressParts = [
     user?.address,
     user?.city,
     user?.state,
     user?.country,
-  ].filter(
-    (value) =>
-      value !== undefined &&
-      value !== null &&
-      String(value).trim() !== ''
-  );
+  ]
+    .filter(
+      (value) =>
+        value !== undefined &&
+        value !== null &&
+        String(value).trim() !== ''
+    )
+    .map((value) => String(value).trim());
 
   const address = addressParts.length
     ? addressParts.join(', ')
@@ -110,19 +128,13 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     try {
       const result = setPreference(next);
 
-      if (
-        result &&
-        typeof (result as any).catch === 'function'
-      ) {
+      if (result && typeof (result as any).catch === 'function') {
         (result as any).catch(() => {
           // Keep the current theme if saving fails.
         });
       }
     } catch (error) {
-      console.warn(
-        'Theme preference update failed:',
-        error
-      );
+      console.warn('Theme preference update failed:', error);
     }
   };
 
@@ -149,27 +161,23 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   ];
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <StatusBar
-        barStyle={
-          mode === 'dark'
-            ? 'light-content'
-            : 'dark-content'
-        }
+        barStyle={mode === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.surface}
       />
 
       <View style={styles.header}>
         <TouchableOpacity
           onPress={onBack}
           style={styles.backButton}
+          accessibilityRole="button"
           accessibilityLabel="Back to dashboard"
         >
           <Text style={styles.backIcon}>‹</Text>
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>
-          My Profile
-        </Text>
+        <Text style={styles.headerTitle}>My Profile</Text>
 
         <View style={styles.headerSpacer} />
       </View>
@@ -185,11 +193,9 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </Text>
           </View>
 
-          <Text style={styles.customerName}>
-            {fullName}
-          </Text>
+          <Text style={styles.customerName}>{fullName}</Text>
 
-          <Text style={styles.customerEmail}>
+          <Text selectable style={styles.customerEmail}>
             {email}
           </Text>
 
@@ -201,22 +207,17 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Appearance
-          </Text>
+          <Text style={styles.sectionTitle}>Appearance</Text>
 
           <View style={styles.card}>
-            <Text style={styles.appearanceHeading}>
-              App theme
-            </Text>
+            <Text style={styles.appearanceHeading}>App theme</Text>
 
             <Text style={styles.appearanceDescription}>
               Choose how ZENIMONIES looks on your device.
             </Text>
 
             {themeOptions.map((option, index) => {
-              const selected =
-                preference === option.value;
+              const selected = preference === option.value;
 
               return (
                 <TouchableOpacity
@@ -230,9 +231,8 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   onPress={() => selectTheme(option.value)}
                   activeOpacity={0.75}
                   accessibilityRole="radio"
-                  accessibilityState={{
-                    selected,
-                  }}
+                  accessibilityLabel={`${option.label}, ${option.description}`}
+                  accessibilityState={{ selected }}
                 >
                   <View style={styles.themeOptionText}>
                     <Text style={styles.themeOptionLabel}>
@@ -250,9 +250,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       selected && styles.radioOuterSelected,
                     ]}
                   >
-                    {selected && (
-                      <View style={styles.radioInner} />
-                    )}
+                    {selected && <View style={styles.radioInner} />}
                   </View>
                 </TouchableOpacity>
               );
@@ -269,31 +267,31 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <InfoRow
               label="Full name"
               value={fullName}
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="Email address"
               value={email}
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="Phone number"
               value={phone}
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="Date of birth"
               value={displayValue(user?.date_of_birth)}
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="Gender"
               value={displayValue(user?.gender)}
-              colors={colors}
+              styles={styles}
               last
             />
           </View>
@@ -308,60 +306,50 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <InfoRow
               label="Account number"
               value={accountNumber}
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="Account type"
-              value={displayValue(
-                account?.account_type,
-                'Personal'
-              )}
-              colors={colors}
+              value={displayValue(account?.account_type, 'Personal')}
+              styles={styles}
             />
 
             <InfoRow
               label="Currency"
               value="Nigerian Naira (NGN)"
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="Account status"
               value={accountStatus}
-              valueColor={colors.success}
-              colors={colors}
+              valueColor={accountStatusColor}
+              styles={styles}
               last
             />
           </View>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Verification
-          </Text>
+          <Text style={styles.sectionTitle}>Verification</Text>
 
           <View style={styles.card}>
             <InfoRow
               label="Verification level"
               value={
-                verificationLevel !== undefined
-                  ? `Level ${verificationLevel}`
+                hasVerificationLevel
+                  ? `Level ${String(verificationLevel).trim()}`
                   : 'Not available'
               }
-              colors={colors}
+              styles={styles}
             />
 
             <InfoRow
               label="KYC status"
-              value={String(verificationStatus)}
-              valueColor={
-                String(verificationStatus).toLowerCase() ===
-                'approved'
-                  ? colors.success
-                  : colors.warning
-              }
-              colors={colors}
+              value={verificationStatus}
+              valueColor={kycStatusColor}
+              styles={styles}
             />
 
             <InfoRow
@@ -371,40 +359,41 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   ? 'Verified'
                   : 'Not verified'
               }
-              colors={colors}
+              valueColor={
+                user?.bvn_verified === true
+                  ? colors.success
+                  : colors.textSecondary
+              }
+              styles={styles}
               last
             />
           </View>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Address
-          </Text>
+          <Text style={styles.sectionTitle}>Address</Text>
 
           <View style={styles.card}>
-            <Text style={styles.addressText}>
+            <Text selectable style={styles.addressText}>
               {address}
             </Text>
           </View>
         </View>
 
-        <Text style={styles.footer}>
-          ZENIMONIES
-        </Text>
+        <Text style={styles.footer}>ZENIMONIES</Text>
 
         <Text style={styles.version}>
           Your money. Your freedom.
         </Text>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 };
 
 type InfoRowProps = {
   label: string;
   value: string;
-  colors: ReturnType<typeof import('../theme/colors').getColors>;
+  styles: ReturnType<typeof createStyles>;
   valueColor?: string;
   last?: boolean;
 };
@@ -412,24 +401,16 @@ type InfoRowProps = {
 const InfoRow: React.FC<InfoRowProps> = ({
   label,
   value,
-  colors,
+  styles,
   valueColor,
   last = false,
 }) => {
-  const styles = createStyles(colors);
-
   return (
-    <View
-      style={[
-        styles.infoRow,
-        last && styles.lastInfoRow,
-      ]}
-    >
-      <Text style={styles.infoLabel}>
-        {label}
-      </Text>
+    <View style={[styles.infoRow, last && styles.lastInfoRow]}>
+      <Text style={styles.infoLabel}>{label}</Text>
 
       <Text
+        selectable
         style={[
           styles.infoValue,
           valueColor ? { color: valueColor } : null,
