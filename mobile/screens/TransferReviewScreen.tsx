@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -8,6 +8,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+
+import { useTheme } from '../theme/ThemeContext';
+import { getColors } from '../theme/colors';
 
 export type TransferReviewScreenProps = {
   recipient: {
@@ -20,13 +23,6 @@ export type TransferReviewScreenProps = {
   onContinue: () => void;
   onBack: () => void;
 };
-
-const GREEN = '#07803F';
-const BLACK = '#172018';
-const MUTED = '#858B83';
-const BACKGROUND = '#F7F7F7';
-const WHITE = '#FFFFFF';
-const BORDER = '#E1E5E1';
 
 const formatNaira = (amount: number): string => {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
@@ -44,6 +40,14 @@ export default function TransferReviewScreen({
   onContinue,
   onBack,
 }: TransferReviewScreenProps) {
+  const { colors, mode } = useTheme();
+  const isDark = mode === 'dark';
+
+  const styles = useMemo(
+    () => createStyles(colors),
+    [colors]
+  );
+
   const safeAmount = Number.isFinite(amount) ? amount : 0;
   const safeFee = Number.isFinite(fee) && fee >= 0 ? fee : 0;
   const totalDebit = safeAmount + safeFee;
@@ -54,7 +58,10 @@ export default function TransferReviewScreen({
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor={BACKGROUND} />
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.backgroundSoft}
+      />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -166,203 +173,204 @@ export default function TransferReviewScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: BACKGROUND,
-  },
+const createStyles = (colors: ReturnType<typeof getColors>) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.backgroundSoft,
+    },
 
-  content: {
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 28,
-  },
+    content: {
+      paddingHorizontal: 18,
+      paddingTop: 12,
+      paddingBottom: 28,
+    },
 
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
 
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: WHITE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
+    backButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: 12,
+    },
 
-  backText: {
-    color: GREEN,
-    fontSize: 30,
-    lineHeight: 34,
-    marginTop: -3,
-  },
+    backText: {
+      color: colors.primary,
+      fontSize: 30,
+      lineHeight: 34,
+      marginTop: -3,
+    },
 
-  headerTitle: {
-    color: BLACK,
-    fontSize: 21,
-    fontWeight: '800',
-  },
+    headerTitle: {
+      color: colors.text,
+      fontSize: 21,
+      fontWeight: '800',
+    },
 
-  amountCard: {
-    backgroundColor: GREEN,
-    borderRadius: 18,
-    paddingVertical: 19,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
+    amountCard: {
+      backgroundColor: colors.primary,
+      borderRadius: 18,
+      paddingVertical: 19,
+      paddingHorizontal: 20,
+      alignItems: 'center',
+      marginBottom: 12,
+    },
 
-  amountLabel: {
-    color: WHITE,
-    fontSize: 14,
-    marginBottom: 7,
-  },
+    amountLabel: {
+      color: colors.white || '#FFFFFF',
+      fontSize: 14,
+      marginBottom: 7,
+    },
 
-  amount: {
-    color: WHITE,
-    fontSize: 29,
-    fontWeight: '900',
-  },
+    amount: {
+      color: colors.white || '#FFFFFF',
+      fontSize: 29,
+      fontWeight: '900',
+    },
 
-  card: {
-    backgroundColor: WHITE,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-  },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: 18,
+      padding: 16,
+      marginBottom: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  sectionTitle: {
-    color: BLACK,
-    fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 12,
-  },
+    sectionTitle: {
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: '800',
+      marginBottom: 12,
+    },
 
-  recipientRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
+    recipientRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
 
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#F0F0F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
+    avatar: {
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      backgroundColor: colors.surfaceSecondary,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: 12,
+    },
 
-  avatarText: {
-    color: BLACK,
-    fontSize: 18,
-    fontWeight: '800',
-  },
+    avatarText: {
+      color: colors.text,
+      fontSize: 18,
+      fontWeight: '800',
+    },
 
-  recipientInfo: {
-    flex: 1,
-  },
+    recipientInfo: {
+      flex: 1,
+    },
 
-  recipientName: {
-    color: BLACK,
-    fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 3,
-  },
+    recipientName: {
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: '800',
+      marginBottom: 3,
+    },
 
-  recipientPhone: {
-    color: MUTED,
-    fontSize: 13,
-    marginBottom: 3,
-  },
+    recipientPhone: {
+      color: colors.textSecondary,
+      fontSize: 13,
+      marginBottom: 3,
+    },
 
-  verifiedText: {
-    color: GREEN,
-    fontSize: 12,
-    fontWeight: '800',
-  },
+    verifiedText: {
+      color: colors.primary,
+      fontSize: 12,
+      fontWeight: '800',
+    },
 
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
+    detailRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 12,
+    },
 
-  detailLabel: {
-    color: MUTED,
-    fontSize: 13,
-  },
+    detailLabel: {
+      color: colors.textSecondary,
+      fontSize: 13,
+    },
 
-  detailValue: {
-    color: BLACK,
-    fontSize: 14,
-    fontWeight: '700',
-    marginLeft: 12,
-    textAlign: 'right',
-    flexShrink: 1,
-  },
+    detailValue: {
+      color: colors.text,
+      fontSize: 14,
+      fontWeight: '700',
+      marginLeft: 12,
+      textAlign: 'right',
+      flexShrink: 1,
+    },
 
-  divider: {
-    height: 1,
-    backgroundColor: BORDER,
-    marginTop: 2,
-    marginBottom: 12,
-  },
+    divider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginTop: 2,
+      marginBottom: 12,
+    },
 
-  totalLabel: {
-    color: BLACK,
-    fontSize: 14,
-    fontWeight: '800',
-  },
+    totalLabel: {
+      color: colors.text,
+      fontSize: 14,
+      fontWeight: '800',
+    },
 
-  totalValue: {
-    color: GREEN,
-    fontSize: 17,
-    fontWeight: '900',
-  },
+    totalValue: {
+      color: colors.primary,
+      fontSize: 17,
+      fontWeight: '900',
+    },
 
-  narrationContainer: {
-    marginTop: 8,
-    paddingTop: 11,
-    borderTopWidth: 1,
-    borderTopColor: BORDER,
-  },
+    narrationContainer: {
+      marginTop: 8,
+      paddingTop: 11,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
 
-  narrationText: {
-    color: BLACK,
-    fontSize: 14,
-    marginTop: 5,
-    lineHeight: 20,
-  },
+    narrationText: {
+      color: colors.text,
+      fontSize: 14,
+      marginTop: 5,
+      lineHeight: 20,
+    },
 
-  continueButton: {
-    backgroundColor: GREEN,
-    borderRadius: 15,
-    height: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
+    continueButton: {
+      backgroundColor: colors.primary,
+      borderRadius: 15,
+      height: 52,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 4,
+    },
 
-  continueButtonText: {
-    color: WHITE,
-    fontSize: 15,
-    fontWeight: '900',
-  },
+    continueButtonText: {
+      color: colors.white || '#FFFFFF',
+      fontSize: 15,
+      fontWeight: '900',
+    },
 
-  securityText: {
-    color: MUTED,
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 12,
-  },
-});
+    securityText: {
+      color: colors.textMuted,
+      fontSize: 11,
+      textAlign: 'center',
+      marginTop: 12,
+    },
+  });
