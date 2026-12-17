@@ -88,6 +88,8 @@ import BusinessServicePage from './pages/BusinessServicePage.tsx';
 import HelpCenter from './pages/HelpCenter.tsx';
 import Support from './pages/Support.tsx';
 import ThemeProvider from './theme/Theme.tsx';
+import ZeniAgentDemo from './components/ZeniAgentDemo';
+
 
 // ==================== ADMIN ====================
 
@@ -560,6 +562,11 @@ const CustomerRoutes: React.FC = () => {
           path="/reset-password"
           element={<ResetPassword />}
         />
+        <Route 
+          path="/agent-demo" 
+          element={<ZeniAgentDemo />} 
+          />
+
 
         {/* ================= SECURITY ================= */}
 
