@@ -88,7 +88,7 @@ import BusinessServicePage from './pages/BusinessServicePage.tsx';
 import HelpCenter from './pages/HelpCenter.tsx';
 import Support from './pages/Support.tsx';
 import ThemeProvider from './theme/Theme.tsx';
-import ZeniAgentDemo from './components/ZeniAgentDemo';
+import ZeniAgentDemo from './components/ZeniAgentDemo.tsx';
 
 
 // ==================== ADMIN ====================
