@@ -10,12 +10,9 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   SafeAreaView,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -62,9 +59,6 @@ type TransactionStatus = 'success' | 'pending' | 'failed';
 // ======================================================
 
 const API_BASE = 'https://zenimonies-banking.onrender.com/api';
-
-const PLANS_TIMEOUT_MS = 25000;
-const PURCHASE_TIMEOUT_MS = 45000;
 
 const PALETTE = {
   background: '#FFFFFF',
@@ -115,88 +109,30 @@ const CATEGORIES = [
   'Other',
 ];
 
-const PREFIX_MAP: Record<string, string> = {
-  // MTN (including 5-digit 07025 / 07026)
-  '07025': 'mtn',
-  '07026': 'mtn',
-  '0703': 'mtn',
-  '0704': 'mtn',
-  '0706': 'mtn',
-  '0707': 'mtn',
-  '0803': 'mtn',
-  '0806': 'mtn',
-  '0810': 'mtn',
-  '0813': 'mtn',
-  '0814': 'mtn',
-  '0816': 'mtn',
-  '0903': 'mtn',
-  '0906': 'mtn',
-  '0913': 'mtn',
-  '0916': 'mtn',
-
-  // Airtel
-  '0701': 'airtel',
-  '0708': 'airtel',
-  '0802': 'airtel',
-  '0808': 'airtel',
-  '0812': 'airtel',
-  '0901': 'airtel',
-  '0902': 'airtel',
-  '0904': 'airtel',
-  '0907': 'airtel',
-  '0911': 'airtel',
-  '0912': 'airtel',
-
-  // Glo
-  '0705': 'glo',
-  '0805': 'glo',
-  '0807': 'glo',
-  '0811': 'glo',
-  '0815': 'glo',
-  '0905': 'glo',
-  '0915': 'glo',
-
-  // T2 Mobile (9mobile)
-  '0809': 't2mobile',
-  '0817': 't2mobile',
-  '0818': 't2mobile',
-  '0908': 't2mobile',
-  '0909': 't2mobile',
-};
-
 // ======================================================
 // PHONE NUMBER HELPERS
 // ======================================================
 
-const cleanPhoneInput = (value: string): string => {
+const normalizePhoneNumber = (value: string): string => {
   let digits = value.replace(/\D/g, '');
 
   if (digits.startsWith('234')) {
-    digits = digits.slice(3);
-    if (digits && !digits.startsWith('0')) {
-      digits = `0${digits}`;
-    }
+    digits = '0' + digits.slice(3);
   }
 
-  return digits.slice(0, 11);
-};
-
-const normalizePhoneNumber = (value: string): string => {
-  let digits = cleanPhoneInput(value);
-
   if (digits.length === 10 && !digits.startsWith('0')) {
-    digits = `0${digits}`;
+    digits = '0' + digits;
   }
 
   return digits;
 };
 
 // ======================================================
-// NETWORK DETECTION
+// NETWORK DETECTION (order matters – more specific first)
 // ======================================================
 
 const detectNetworkFromPhone = (
-  phoneNumber: string
+  phoneNumber: string,
 ): NetworkItem | null => {
   const normalized = normalizePhoneNumber(phoneNumber);
 
@@ -204,56 +140,39 @@ const detectNetworkFromPhone = (
     return null;
   }
 
-  const networkId =
-    PREFIX_MAP[normalized.substring(0, 5)] ||
-    PREFIX_MAP[normalized.substring(0, 4)];
+  const prefix = normalized.substring(0, 4);
 
-  if (!networkId) {
-    return null;
-  }
+  // Cleaned prefixes – removed known overlaps where possible
+  const prefixes: Record<string, string[]> = {
+    mtn: [
+      '0803', '0806', '0810', '0813', '0814', '0816',
+      '0703', '0706', '0903', '0906', '0913', '0916',
+      '0704', '0804', '0904', '0914',
+    ],
+    airtel: [
+      '0802', '0808', '0812', '0701', '0708',
+      '0901', '0902', '0907', '0912',
+      '0702', // note: 0705 / 0905 / 0915 can be ambiguous
+    ],
+    glo: [
+      '0805', '0807', '0811', '0815',
+      '0905', '0915', // kept – common Glo
+    ],
+    t2mobile: [
+      '0809', '0817', '0818', '0908', '0909', '0910', '0911',
+    ],
+  };
 
-  return NETWORKS.find((n) => n.id === networkId) || null;
-};
+  // Check in preferred order
+  const order = ['mtn', 'airtel', 'glo', 't2mobile'];
 
-// ======================================================
-// FETCH HELPER WITH TIMEOUT
-// ======================================================
-
-const fetchJsonWithTimeout = async (
-  url: string,
-  options: RequestInit,
-  timeoutMs: number
-): Promise<{ response: Response; data: any; invalidJson: boolean }> => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...options,
-      signal: controller.signal,
-    });
-
-    const responseText = await response.text();
-    let data: any = {};
-    let invalidJson = false;
-
-    if (responseText) {
-      try {
-        data = JSON.parse(responseText);
-      } catch {
-        invalidJson = true;
-        data = {
-          message: response.ok
-            ? undefined
-            : `The server returned an unexpected response (${response.status}).`,
-        };
-      }
+  for (const networkId of order) {
+    if (prefixes[networkId]?.includes(prefix)) {
+      return NETWORKS.find(n => n.id === networkId) || null;
     }
-
-    return { response, data, invalidJson };
-  } finally {
-    clearTimeout(timeoutId);
   }
+
+  return null;
 };
 
 // ======================================================
@@ -262,7 +181,7 @@ const fetchJsonWithTimeout = async (
 
 const normalizeDataPlan = (
   plan: any,
-  index: number
+  index: number,
 ): DataPlan | null => {
   if (!plan || typeof plan !== 'object') {
     return null;
@@ -305,11 +224,11 @@ const normalizeDataPlan = (
   }
 
   const allowanceMatch = String(name).match(
-    /(\d+(?:\.\d+)?\s*(?:MB|GB|TB))/i
+    /(\d+(?:\.\d+)?\s*(?:MB|GB|TB))/i,
   );
 
   const validityMatch = String(name).match(
-    /(\d+\s*(?:day|days|week|weeks|month|months|hour|hours))/i
+    /(\d+\s*(?:day|days|week|weeks|month|months|hour|hours))/i,
   );
 
   return {
@@ -390,16 +309,12 @@ const getStatusFromResult = (result: any): TransactionStatus => {
     result.status ||
       result.transaction?.status ||
       result.data?.status ||
-      ''
+      '',
   ).toLowerCase();
 
-  const httpStatus = Number(result.httpStatus || 0);
-
-  // Pending / unknown / 5xx gateway errors take precedence to avoid duplicate charges
+  // Pending takes precedence
   if (
-    httpStatus === 202 ||
-    httpStatus >= 500 ||
-    result.invalidJson === true ||
+    result.httpStatus === 202 ||
     status === 'pending' ||
     status === 'processing' ||
     status === 'queued' ||
@@ -415,8 +330,7 @@ const getStatusFromResult = (result: any): TransactionStatus => {
     status === 'declined' ||
     status === 'rejected' ||
     status === 'cancelled' ||
-    status === 'canceled' ||
-    (httpStatus >= 400 && httpStatus < 500)
+    status === 'canceled'
   ) {
     return 'failed';
   }
@@ -462,7 +376,7 @@ const DataScreen = ({
   // ====================================================
 
   const [selectedNetwork, setSelectedNetwork] = useState<NetworkItem>(
-    NETWORKS[0]
+    NETWORKS[0],
   );
   const [networkModalVisible, setNetworkModalVisible] = useState(false);
   const [phone, setPhone] = useState('');
@@ -478,30 +392,23 @@ const DataScreen = ({
   const [transactionPin, setTransactionPin] = useState('');
   const [resultModalVisible, setResultModalVisible] = useState(false);
   const [transactionResult, setTransactionResult] = useState<any>(null);
-  const [paymentLocked, setPaymentLocked] = useState(false);
 
   const requestIdRef = useRef(0);
   const purchaseInProgressRef = useRef(false);
-  const pinInputRef = useRef<TextInput>(null);
 
   // ====================================================
   // PHONE NUMBER
   // ====================================================
 
-  const handlePhoneChange = useCallback(
-    (value: string) => {
-      if (paymentLocked) return;
+  const handlePhoneChange = useCallback((value: string) => {
+    const cleaned = value.replace(/\D/g, '').slice(0, 11);
+    setPhone(cleaned);
 
-      const cleaned = cleanPhoneInput(value);
-      setPhone(cleaned);
-
-      const detected = detectNetworkFromPhone(cleaned);
-      if (detected) {
-        setSelectedNetwork(detected);
-      }
-    },
-    [paymentLocked]
-  );
+    const detected = detectNetworkFromPhone(cleaned);
+    if (detected) {
+      setSelectedNetwork(detected);
+    }
+  }, []);
 
   // ====================================================
   // LOAD PLANS
@@ -516,7 +423,7 @@ const DataScreen = ({
       setLoadingPlans(false);
       Alert.alert(
         'Session expired',
-        'Please log in again to load data plans.'
+        'Please log in again to load data plans.',
       );
       return;
     }
@@ -530,56 +437,71 @@ const DataScreen = ({
         `${API_BASE}/data/plans?network=` +
         encodeURIComponent(selectedNetwork.id);
 
-      const { response, data, invalidJson } = await fetchJsonWithTimeout(
-        url,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-            Accept: 'application/json',
-          },
+      console.log('ZENIMONIES DATA PLANS REQUEST:', selectedNetwork.id);
+
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: 'application/json',
         },
-        PLANS_TIMEOUT_MS
-      );
+      });
 
-      if (currentRequest !== requestIdRef.current) {
-        return;
-      }
+      const responseText = await response.text();
+      let data: any;
 
-      if (invalidJson) {
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
         throw new Error('Invalid response received from the server.');
       }
+
+      console.log('DATA PLANS HTTP STATUS:', response.status);
+      console.log('DATA PLANS RESPONSE:', JSON.stringify(data));
 
       if (!response.ok) {
         throw new Error(
           data.message ||
             data.error ||
             data.details ||
-            `Request failed (${response.status})`
+            `Request failed (${response.status})`,
         );
       }
 
       const rawPlans = extractPlansFromResponse(data);
+      console.log('RAW DATA PLANS COUNT:', rawPlans.length);
 
       const normalizedPlans = rawPlans
         .map((plan: any, index: number) => normalizeDataPlan(plan, index))
         .filter((plan): plan is DataPlan => plan !== null);
 
+      console.log('NORMALIZED DATA PLANS COUNT:', normalizedPlans.length);
+
+      if (currentRequest !== requestIdRef.current) {
+        return;
+      }
+
       setPlans(normalizedPlans);
       setSelectedCategory('All Plans');
+
+      if (normalizedPlans.length === 0) {
+        console.warn('DATA PLANS EMPTY:', JSON.stringify(data, null, 2));
+      }
     } catch (error: any) {
+      console.error(
+        'ZENIMONIES DATA PLANS ERROR:',
+        error?.message || error,
+      );
+
       if (currentRequest !== requestIdRef.current) {
         return;
       }
 
       setPlans([]);
-      const isAbort = error?.name === 'AbortError';
       Alert.alert(
         'Unable to load data plans',
-        isAbort
-          ? 'Loading data plans timed out. Please try again.'
-          : error?.message ||
-              'Please check your internet connection and try again.'
+        error?.message ||
+          'Please check your internet connection and try again.',
       );
     } finally {
       if (currentRequest === requestIdRef.current) {
@@ -687,7 +609,7 @@ const DataScreen = ({
   // ====================================================
 
   const filteredPlans = useMemo(() => {
-    return plans.filter((plan) => {
+    return plans.filter(plan => {
       const category = getPlanCategory(plan);
 
       const matchesCategory =
@@ -718,78 +640,38 @@ const DataScreen = ({
   // ====================================================
 
   const formatAmount = (amount: number) => {
-    const safeAmount = Number.isFinite(amount) ? amount : 0;
     return new Intl.NumberFormat('en-NG', {
       style: 'currency',
       currency: 'NGN',
       maximumFractionDigits: 2,
-    }).format(safeAmount);
-  };
-
-  // ====================================================
-  // UNLOCK PENDING TRANSACTION
-  // ====================================================
-
-  const handleConfirmUnlock = () => {
-    Alert.alert(
-      'Start New Purchase',
-      'Only start a new purchase if you have verified your previous transaction status in your transaction history.',
-      [
-        { text: 'Stay Here', style: 'cancel' },
-        {
-          text: 'Start New',
-          onPress: () => {
-            setPaymentLocked(false);
-            setTransactionResult(null);
-            setTransactionPin('');
-          },
-        },
-      ]
-    );
+    }).format(amount);
   };
 
   // ====================================================
   // PURCHASE VALIDATION
   // ====================================================
 
-  const handleContinue = (planOverride?: DataPlan) => {
-    if (paymentLocked) {
-      Alert.alert(
-        'Purchase Pending',
-        'Please check your transaction history before submitting another data purchase.'
-      );
-      return;
-    }
-
-    const planToUse = planOverride ?? selectedPlan;
-
-    if (planOverride) {
-      setSelectedPlan(planOverride);
-    }
-
+  const handleContinue = () => {
     const normalizedPhone = normalizePhoneNumber(phone);
 
     if (!phone.trim()) {
       Alert.alert(
         'Phone number required',
-        'Please enter the phone number you want to recharge.'
+        'Please enter the phone number you want to recharge.',
       );
       return;
     }
 
-    if (!/^0[789][01]\d{8}$/.test(normalizedPhone)) {
+    if (!/^0\d{10}$/.test(normalizedPhone)) {
       Alert.alert(
         'Invalid phone number',
-        'Enter a valid Nigerian phone number (e.g. 08031234567).'
+        'Enter a valid Nigerian phone number (e.g. 08031234567).',
       );
       return;
     }
 
-    if (!planToUse) {
-      Alert.alert(
-        'Select a data plan',
-        'Please select a data plan to continue.'
-      );
+    if (!selectedPlan) {
+      Alert.alert('Select a data plan', 'Please select a data plan to continue.');
       return;
     }
 
@@ -807,19 +689,16 @@ const DataScreen = ({
   // ====================================================
 
   const handlePurchase = async () => {
-    if (purchaseInProgressRef.current || paymentLocked) {
-      return;
-    }
-
     if (transactionPin.length !== 4) {
-      Alert.alert(
-        'Invalid PIN',
-        'Please enter your 4-digit transaction PIN.'
-      );
+      Alert.alert('Invalid PIN', 'Please enter your 4-digit transaction PIN.');
       return;
     }
 
     if (!selectedPlan || !authToken) {
+      return;
+    }
+
+    if (purchaseInProgressRef.current) {
       return;
     }
 
@@ -834,47 +713,48 @@ const DataScreen = ({
     setTransactionPin('');
 
     try {
-      const { response, data, invalidJson } = await fetchJsonWithTimeout(
-        `${API_BASE}/data`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({
-            network: selectedNetwork.id,
-            phone: normalizedPhone,
-            variation_code: selectedPlan.variation_code,
-            transaction_pin: submittedPin,
-          }),
+      const response = await fetch(`${API_BASE}/data`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
         },
-        PURCHASE_TIMEOUT_MS
-      );
+        body: JSON.stringify({
+          network: selectedNetwork.id,
+          phone: normalizedPhone,
+          variation_code: selectedPlan.variation_code,
+          transaction_pin: submittedPin,
+        }),
+      });
 
-      const nextResult = {
+      const responseText = await response.text();
+      let data: any = {};
+
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        data = {
+          message: 'The server returned an invalid response.',
+        };
+      }
+
+      setProcessingModalVisible(false);
+
+      setTransactionResult({
         ...data,
         httpStatus: response.status,
-        invalidJson,
         amount: selectedPlan.amount,
         phone: normalizedPhone,
         network: selectedNetwork.name,
         plan: selectedPlan.name,
-      };
+      });
 
-      if (getStatusFromResult(nextResult) === 'pending') {
-        setPaymentLocked(true);
-      }
-
-      setProcessingModalVisible(false);
-      setTransactionResult(nextResult);
       setResultModalVisible(true);
-    } catch {
+    } catch (error: any) {
       setProcessingModalVisible(false);
-      setPaymentLocked(true);
 
-      // Network error or timeout ≠ confirmed failure. Treat as pending/unknown.
+      // Network error ≠ confirmed failure. Treat as unknown/pending.
       setTransactionResult({
         success: false,
         status: 'unknown',
@@ -916,8 +796,6 @@ const DataScreen = ({
   // ====================================================
 
   const selectNetwork = (network: NetworkItem) => {
-    if (paymentLocked) return;
-
     setSelectedNetwork(network);
     setNetworkModalVisible(false);
     setSelectedCategory('All Plans');
@@ -933,11 +811,6 @@ const DataScreen = ({
     <SafeAreaView
       style={[styles.container, { backgroundColor: theme.background }]}
     >
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.background}
-      />
-
       {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -949,8 +822,6 @@ const DataScreen = ({
             },
           ]}
           onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
         >
           <Text style={[styles.backText, { color: theme.text }]}>‹</Text>
         </TouchableOpacity>
@@ -965,434 +836,373 @@ const DataScreen = ({
         </View>
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
       >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.scrollContent}
+        {/* PHONE NUMBER */}
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>
+          Phone Number
+        </Text>
+
+        <View
+          style={[
+            styles.phoneInputContainer,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+            },
+          ]}
         >
-          {paymentLocked && (
-            <View
-              style={[
-                styles.pendingBanner,
-                {
-                  backgroundColor: isDark ? '#3B3320' : '#FFF7E5',
-                  borderColor: isDark ? '#5C4D2A' : '#F3DC9C',
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.pendingBannerText,
-                  { color: isDark ? '#F2D99A' : '#765817' },
-                ]}
-              >
-                Your last data purchase is pending confirmation. Please
-                check your transaction history before submitting another
-                purchase.
-              </Text>
-
-              <TouchableOpacity
-                style={[
-                  styles.resetPendingButton,
-                  { backgroundColor: theme.green },
-                ]}
-                onPress={handleConfirmUnlock}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.resetPendingText}>
-                  Start New Purchase
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {/* PHONE NUMBER */}
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Phone Number
+          <Text style={[styles.countryCode, { color: theme.text }]}>
+            🇳🇬 +234
           </Text>
 
-          <View
+          <TextInput
+            style={[styles.phoneInput, { color: theme.text }]}
+            placeholder="803 123 4567"
+            placeholderTextColor={theme.muted}
+            keyboardType="phone-pad"
+            value={phone}
+            onChangeText={handlePhoneChange}
+            maxLength={11}
+          />
+
+          <TouchableOpacity
             style={[
-              styles.phoneInputContainer,
-              {
-                backgroundColor: theme.card,
-                borderColor: theme.border,
-                opacity: paymentLocked ? 0.6 : 1,
-              },
+              styles.networkDropdown,
+              { borderLeftColor: theme.border },
             ]}
+            onPress={() => setNetworkModalVisible(true)}
+            activeOpacity={0.75}
           >
-            <Text style={[styles.countryCode, { color: theme.text }]}>
-              🇳🇬 +234
-            </Text>
-
-            <TextInput
-              style={[styles.phoneInput, { color: theme.text }]}
-              placeholder="803 123 4567"
-              placeholderTextColor={theme.muted}
-              keyboardType="phone-pad"
-              value={phone}
-              editable={!paymentLocked}
-              onChangeText={handlePhoneChange}
-              maxLength={20}
-            />
-
-            <TouchableOpacity
-              style={[
-                styles.networkDropdown,
-                { borderLeftColor: theme.border },
-              ]}
-              onPress={() => setNetworkModalVisible(true)}
-              disabled={paymentLocked}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel="Select mobile network"
-            >
-              {selectedNetwork ? (
-                <>
-                  <Image
-                    source={selectedNetwork.logo}
-                    style={styles.dropdownLogo}
-                    resizeMode="contain"
-                  />
-                  <Text
-                    style={[styles.dropdownNetworkName, { color: theme.text }]}
-                  >
-                    {selectedNetwork.name}
-                  </Text>
-                </>
-              ) : (
+            {selectedNetwork ? (
+              <>
+                <Image
+                  source={selectedNetwork.logo}
+                  style={styles.dropdownLogo}
+                  resizeMode="contain"
+                />
                 <Text
-                  style={[styles.dropdownNetworkName, { color: theme.muted }]}
+                  style={[styles.dropdownNetworkName, { color: theme.text }]}
                 >
-                  Network
+                  {selectedNetwork.name}
                 </Text>
-              )}
-              <Text style={[styles.dropdownArrow, { color: theme.muted }]}>
-                ▾
+              </>
+            ) : (
+              <Text
+                style={[styles.dropdownNetworkName, { color: theme.muted }]}
+              >
+                Network
+              </Text>
+            )}
+            <Text style={[styles.dropdownArrow, { color: theme.muted }]}>
+              ▾
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* SEARCH */}
+        <View
+          style={[
+            styles.searchContainer,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          <Text style={styles.searchIcon}>🔍</Text>
+
+          <TextInput
+            style={[styles.searchInput, { color: theme.text }]}
+            placeholder="Search data plans..."
+            placeholderTextColor={theme.muted}
+            value={search}
+            onChangeText={setSearch}
+          />
+
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => setSearch('')}>
+              <Text style={[styles.clearSearch, { color: theme.muted }]}>
+                ✕
               </Text>
             </TouchableOpacity>
-          </View>
+          )}
+        </View>
 
-          {/* SEARCH */}
+        {/* CATEGORIES */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryContainer}
+        >
+          {CATEGORIES.map(category => {
+            const active = selectedCategory === category;
+
+            return (
+              <TouchableOpacity
+                key={category}
+                style={[
+                  styles.categoryButton,
+                  {
+                    backgroundColor: active ? theme.green : theme.card,
+                    borderColor: active ? theme.green : theme.border,
+                  },
+                ]}
+                onPress={() => setSelectedCategory(category)}
+              >
+                <Text
+                  style={[
+                    styles.categoryText,
+                    { color: active ? theme.white : theme.text },
+                  ]}
+                >
+                  {category}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* AVAILABLE PLANS */}
+        <View style={styles.plansHeader}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Available Plans
+          </Text>
+
+          {!loadingPlans && (
+            <Text style={[styles.planCount, { color: theme.muted }]}>
+              {filteredPlans.length} plans
+            </Text>
+          )}
+        </View>
+
+        {loadingPlans ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={theme.green} />
+            <Text style={[styles.loadingText, { color: theme.muted }]}>
+              Loading {selectedNetwork.name} plans...
+            </Text>
+          </View>
+        ) : filteredPlans.length === 0 ? (
           <View
             style={[
-              styles.searchContainer,
+              styles.emptyContainer,
               {
                 backgroundColor: theme.card,
                 borderColor: theme.border,
               },
             ]}
           >
-            <Text style={styles.searchIcon}>🔍</Text>
-
-            <TextInput
-              style={[styles.searchInput, { color: theme.text }]}
-              placeholder="Search data plans..."
-              placeholderTextColor={theme.muted}
-              value={search}
-              onChangeText={setSearch}
-            />
-
-            {search.length > 0 && (
-              <TouchableOpacity onPress={() => setSearch('')}>
-                <Text style={[styles.clearSearch, { color: theme.muted }]}>
-                  ✕
-                </Text>
-              </TouchableOpacity>
-            )}
+            <Text style={styles.emptyIcon}>📦</Text>
+            <Text style={[styles.emptyTitle, { color: theme.text }]}>
+              No plans found
+            </Text>
+            <Text style={[styles.emptyMessage, { color: theme.muted }]}>
+              {plans.length === 0
+                ? `No ${selectedNetwork.name} data plans are currently available. Please try again.`
+                : 'Try another category or search term.'}
+            </Text>
+            <TouchableOpacity
+              style={[styles.retryButton, { backgroundColor: theme.green }]}
+              onPress={loadPlans}
+            >
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </TouchableOpacity>
           </View>
-
-          {/* CATEGORIES */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.categoryContainer}
-          >
-            {CATEGORIES.map((category) => {
-              const active = selectedCategory === category;
+        ) : (
+          <View style={styles.plansContainer}>
+            {filteredPlans.map((plan, index) => {
+              const active =
+                selectedPlan?.variation_code === plan.variation_code;
+              const category = getPlanCategory(plan);
 
               return (
-                <TouchableOpacity
-                  key={category}
+                <View
+                  key={`${plan.variation_code}-${index}`}
                   style={[
-                    styles.categoryButton,
+                    styles.planCard,
                     {
-                      backgroundColor: active ? theme.green : theme.card,
+                      backgroundColor: theme.card,
                       borderColor: active ? theme.green : theme.border,
+                      borderWidth: active ? 1.5 : 1,
                     },
                   ]}
-                  onPress={() => setSelectedCategory(category)}
                 >
-                  <Text
-                    style={[
-                      styles.categoryText,
-                      { color: active ? theme.white : theme.text },
-                    ]}
+                  <TouchableOpacity
+                    style={styles.planSelectArea}
+                    activeOpacity={0.8}
+                    onPress={() => setSelectedPlan(plan)}
                   >
-                    {category}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* AVAILABLE PLANS */}
-          <View style={styles.plansHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              Available Plans
-            </Text>
-
-            {!loadingPlans && (
-              <Text style={[styles.planCount, { color: theme.muted }]}>
-                {filteredPlans.length} plans
-              </Text>
-            )}
-          </View>
-
-          {loadingPlans ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={theme.green} />
-              <Text style={[styles.loadingText, { color: theme.muted }]}>
-                Loading {selectedNetwork.name} plans...
-              </Text>
-            </View>
-          ) : filteredPlans.length === 0 ? (
-            <View
-              style={[
-                styles.emptyContainer,
-                {
-                  backgroundColor: theme.card,
-                  borderColor: theme.border,
-                },
-              ]}
-            >
-              <Text style={styles.emptyIcon}>📦</Text>
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                No plans found
-              </Text>
-              <Text style={[styles.emptyMessage, { color: theme.muted }]}>
-                {plans.length === 0
-                  ? `No ${selectedNetwork.name} data plans are currently available. Please try again.`
-                  : 'Try another category or search term.'}
-              </Text>
-              <TouchableOpacity
-                style={[styles.retryButton, { backgroundColor: theme.green }]}
-                onPress={loadPlans}
-              >
-                <Text style={styles.retryButtonText}>Retry</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.plansContainer}>
-              {filteredPlans.map((plan, index) => {
-                const active =
-                  selectedPlan?.variation_code === plan.variation_code;
-                const category = getPlanCategory(plan);
-
-                return (
-                  <View
-                    key={`${plan.variation_code}-${index}`}
-                    style={[
-                      styles.planCard,
-                      {
-                        backgroundColor: theme.card,
-                        borderColor: active ? theme.green : theme.border,
-                        borderWidth: active ? 1.5 : 1,
-                        opacity: paymentLocked && !active ? 0.6 : 1,
-                      },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={styles.planSelectArea}
-                      activeOpacity={0.8}
-                      disabled={paymentLocked}
-                      onPress={() => setSelectedPlan(plan)}
+                    <Text
+                      style={[styles.planName, { color: theme.text }]}
+                      numberOfLines={3}
                     >
-                      <Text
-                        style={[styles.planName, { color: theme.text }]}
-                        numberOfLines={3}
-                      >
-                        {plan.name}
-                      </Text>
+                      {plan.name}
+                    </Text>
 
-                      {plan.allowance ? (
+                    {plan.allowance ? (
+                      <Text
+                        style={[styles.planAllowance, { color: theme.muted }]}
+                        numberOfLines={1}
+                      >
+                        {plan.allowance}
+                      </Text>
+                    ) : null}
+
+                    {plan.validity ? (
+                      <Text
+                        style={[styles.planValidity, { color: theme.muted }]}
+                        numberOfLines={2}
+                      >
+                        Validity: {plan.validity}
+                      </Text>
+                    ) : null}
+
+                    <Text style={[styles.planPrice, { color: theme.green }]}>
+                      {formatAmount(Number(plan.amount) || 0)}
+                    </Text>
+
+                    <View style={styles.planBottom}>
+                      <View
+                        style={[
+                          styles.planCategoryBadge,
+                          { backgroundColor: theme.background },
+                        ]}
+                      >
                         <Text
                           style={[
-                            styles.planAllowance,
-                            { color: theme.muted },
+                            styles.planCategoryText,
+                            { color: theme.darkGreen },
                           ]}
                           numberOfLines={1}
                         >
-                          {plan.allowance}
+                          {category}
                         </Text>
-                      ) : null}
+                      </View>
 
-                      {plan.validity ? (
-                        <Text
-                          style={[styles.planValidity, { color: theme.muted }]}
-                          numberOfLines={2}
-                        >
-                          Validity: {plan.validity}
-                        </Text>
-                      ) : null}
-
-                      <Text style={[styles.planPrice, { color: theme.green }]}>
-                        {formatAmount(Number(plan.amount) || 0)}
-                      </Text>
-
-                      <View style={styles.planBottom}>
+                      {plan.isPromotional ? (
                         <View
                           style={[
-                            styles.planCategoryBadge,
-                            { backgroundColor: theme.background },
+                            styles.promoBadge,
+                            {
+                              backgroundColor: theme.background,
+                              borderColor: theme.border,
+                            },
                           ]}
                         >
                           <Text
                             style={[
-                              styles.planCategoryText,
+                              styles.promoText,
                               { color: theme.darkGreen },
                             ]}
-                            numberOfLines={1}
                           >
-                            {category}
+                            PROMO
                           </Text>
                         </View>
-
-                        {plan.isPromotional ? (
-                          <View
-                            style={[
-                              styles.promoBadge,
-                              {
-                                backgroundColor: theme.background,
-                                borderColor: theme.border,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.promoText,
-                                { color: theme.darkGreen },
-                              ]}
-                            >
-                              PROMO
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      {active ? (
-                        <View
-                          style={[
-                            styles.selectedIndicator,
-                            { backgroundColor: theme.green },
-                          ]}
-                        >
-                          <Text style={styles.checkText}>✓</Text>
-                        </View>
                       ) : null}
-                    </TouchableOpacity>
+                    </View>
 
-                    <TouchableOpacity
-                      style={[
-                        styles.planBuyButton,
-                        {
-                          backgroundColor: theme.darkGreen,
-                          opacity: paymentLocked ? 0.5 : 1,
-                        },
-                      ]}
-                      activeOpacity={0.85}
-                      disabled={paymentLocked}
-                      onPress={() => handleContinue(plan)}
-                    >
-                      <Text style={styles.planBuyButtonText}>Buy Data</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </View>
-          )}
+                    {active ? (
+                      <View
+                        style={[
+                          styles.selectedIndicator,
+                          { backgroundColor: theme.green },
+                        ]}
+                      >
+                        <Text style={styles.checkText}>✓</Text>
+                      </View>
+                    ) : null}
+                  </TouchableOpacity>
 
-          {/* PURCHASE SUMMARY */}
-          {selectedPlan && (
-            <View
-              style={[
-                styles.summaryCard,
-                {
-                  backgroundColor: theme.card,
-                  borderColor: theme.border,
-                },
-              ]}
-            >
-              <Text style={[styles.summaryTitle, { color: theme.text }]}>
-                Purchase Summary
-              </Text>
+                  <TouchableOpacity
+                    style={[
+                      styles.planBuyButton,
+                      { backgroundColor: theme.darkGreen },
+                    ]}
+                    activeOpacity={0.85}
+                    onPress={() => setSelectedPlan(plan)}
+                  >
+                    <Text style={styles.planBuyButtonText}>Buy Data</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        )}
 
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.muted }]}>
-                  Network
-                </Text>
-                <Text style={[styles.summaryValue, { color: theme.text }]}>
-                  {selectedNetwork.name}
-                </Text>
-              </View>
-
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.muted }]}>
-                  Phone Number
-                </Text>
-                <Text style={[styles.summaryValue, { color: theme.text }]}>
-                  {normalizePhoneNumber(phone) || 'Not entered'}
-                </Text>
-              </View>
-
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.muted }]}>
-                  Data Plan
-                </Text>
-                <Text style={[styles.summaryValue, { color: theme.text }]}>
-                  {selectedPlan.name}
-                </Text>
-              </View>
-
-              <View style={styles.summaryRow}>
-                <Text style={[styles.totalLabel, { color: theme.text }]}>
-                  Total
-                </Text>
-                <Text style={[styles.totalAmount, { color: theme.green }]}>
-                  {formatAmount(Number(selectedPlan.amount) || 0)}
-                </Text>
-              </View>
-            </View>
-          )}
-
-          {/* CONTINUE */}
-          <TouchableOpacity
+        {/* PURCHASE SUMMARY */}
+        {selectedPlan && (
+          <View
             style={[
-              styles.continueButton,
+              styles.summaryCard,
               {
-                backgroundColor: theme.green,
-                opacity: selectedPlan && !paymentLocked ? 1 : 0.5,
+                backgroundColor: theme.card,
+                borderColor: theme.border,
               },
             ]}
-            disabled={!selectedPlan || paymentLocked}
-            onPress={() => handleContinue()}
           >
-            <Text style={styles.continueButtonText}>
-              {paymentLocked ? 'Purchase Pending' : 'Continue'}
+            <Text style={[styles.summaryTitle, { color: theme.text }]}>
+              Purchase Summary
             </Text>
-            {!paymentLocked && (
-              <Text style={styles.continueArrow}>→</Text>
-            )}
-          </TouchableOpacity>
 
-          <View style={styles.bottomSpace} />
-        </ScrollView>
-      </KeyboardAvoidingView>
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.muted }]}>
+                Network
+              </Text>
+              <Text style={[styles.summaryValue, { color: theme.text }]}>
+                {selectedNetwork.name}
+              </Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.muted }]}>
+                Phone Number
+              </Text>
+              <Text style={[styles.summaryValue, { color: theme.text }]}>
+                {normalizePhoneNumber(phone) || 'Not entered'}
+              </Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.muted }]}>
+                Data Plan
+              </Text>
+              <Text style={[styles.summaryValue, { color: theme.text }]}>
+                {selectedPlan.name}
+              </Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={[styles.totalLabel, { color: theme.text }]}>
+                Total
+              </Text>
+              <Text style={[styles.totalAmount, { color: theme.green }]}>
+                {formatAmount(Number(selectedPlan.amount) || 0)}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* CONTINUE */}
+        <TouchableOpacity
+          style={[
+            styles.continueButton,
+            {
+              backgroundColor: theme.green,
+              opacity: selectedPlan ? 1 : 0.5,
+            },
+          ]}
+          disabled={!selectedPlan}
+          onPress={handleContinue}
+        >
+          <Text style={styles.continueButtonText}>Continue</Text>
+          <Text style={styles.continueArrow}>→</Text>
+        </TouchableOpacity>
+
+        <View style={styles.bottomSpace} />
+      </ScrollView>
 
       {/* NETWORK DROPDOWN MODAL */}
       <Modal
@@ -1417,7 +1227,7 @@ const DataScreen = ({
               Choose the network for this phone number
             </Text>
 
-            {NETWORKS.map((network) => {
+            {NETWORKS.map(network => {
               const active = selectedNetwork.id === network.id;
 
               return (
@@ -1475,9 +1285,6 @@ const DataScreen = ({
         visible={pinModalVisible}
         transparent={false}
         animationType="slide"
-        onShow={() => {
-          setTimeout(() => pinInputRef.current?.focus(), 100);
-        }}
         onRequestClose={() => {
           if (!purchasing) {
             setPinModalVisible(false);
@@ -1485,122 +1292,102 @@ const DataScreen = ({
           }
         }}
       >
-        <SafeAreaView
-          style={[
-            styles.pinFullScreenOverlay,
-            { backgroundColor: theme.background },
-          ]}
-        >
-          <KeyboardAvoidingView
-            style={styles.flex}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <View style={styles.pinFullScreenOverlay}>
+          <View
+            style={[
+              styles.pinFullScreenContainer,
+              { backgroundColor: theme.card },
+            ]}
           >
-            <View
-              style={[
-                styles.pinFullScreenContainer,
-                { backgroundColor: theme.background },
-              ]}
-            >
-              <Text style={[styles.modalTitle, { color: theme.text }]}>
-                Enter Transaction PIN
-              </Text>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              Enter Transaction PIN
+            </Text>
 
-              <Text style={[styles.modalSubtitle, { color: theme.muted }]}>
-                Enter your 4-digit transaction PIN
-              </Text>
+            <Text style={[styles.modalSubtitle, { color: theme.muted }]}>
+              Enter your 4-digit transaction PIN
+            </Text>
 
-              {selectedPlan && (
-                <View style={styles.pinSummary}>
-                  <Text style={[styles.modalPlanName, { color: theme.text }]}>
-                    {selectedPlan.name}
-                  </Text>
+            {selectedPlan && (
+              <View style={styles.pinSummary}>
+                <Text style={[styles.modalPlanName, { color: theme.text }]}>
+                  {selectedPlan.name}
+                </Text>
 
-                  <Text style={[styles.modalPhone, { color: theme.muted }]}>
-                    {selectedNetwork.name} • {normalizePhoneNumber(phone)}
-                  </Text>
+                <Text style={[styles.modalPhone, { color: theme.muted }]}>
+                  {selectedNetwork.name} • {normalizePhoneNumber(phone)}
+                </Text>
 
-                  <Text style={[styles.modalAmount, { color: theme.green }]}>
-                    {formatAmount(Number(selectedPlan.amount) || 0)}
-                  </Text>
-                </View>
-              )}
+                <Text style={[styles.modalAmount, { color: theme.green }]}>
+                  {formatAmount(Number(selectedPlan.amount) || 0)}
+                </Text>
+              </View>
+            )}
 
-              <TouchableOpacity
-                activeOpacity={1}
-                style={styles.pinBoxesContainer}
-                onPress={() => pinInputRef.current?.focus()}
-              >
-                <View style={styles.pinBoxesRow}>
-                  {[0, 1, 2, 3].map((index) => (
-                    <View
-                      key={index}
-                      style={[
-                        styles.pinBox,
-                        {
-                          borderColor:
-                            transactionPin.length === index
-                              ? theme.green
-                              : theme.border,
-                          backgroundColor: theme.card,
-                        },
-                      ]}
+            <View style={styles.pinBoxesContainer}>
+              <View style={styles.pinBoxesRow}>
+                {[0, 1, 2, 3].map(index => (
+                  <View
+                    key={index}
+                    style={[
+                      styles.pinBox,
+                      {
+                        borderColor: theme.green,
+                        backgroundColor: theme.background,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.pinBoxDigit, { color: theme.text }]}
                     >
-                      <Text
-                        style={[styles.pinBoxDigit, { color: theme.text }]}
-                      >
-                        {transactionPin[index] ? '●' : ''}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
+                      {transactionPin[index] ? '●' : ''}
+                    </Text>
+                  </View>
+                ))}
+              </View>
 
-                <TextInput
-                  ref={pinInputRef}
-                  style={styles.hiddenPinInput}
-                  keyboardType="number-pad"
-                  secureTextEntry
-                  maxLength={4}
-                  value={transactionPin}
-                  onChangeText={(value) =>
-                    setTransactionPin(value.replace(/\D/g, '').slice(0, 4))
-                  }
-                  autoFocus
-                  caretHidden
-                  contextMenuHidden
-                />
-              </TouchableOpacity>
+              <TextInput
+                style={styles.hiddenPinInput}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                value={transactionPin}
+                onChangeText={value =>
+                  setTransactionPin(value.replace(/\D/g, '').slice(0, 4))
+                }
+                autoFocus
+              />
+            </View>
 
-              {transactionPin.length === 4 && !purchasing && (
-                <TouchableOpacity
-                  style={[
-                    styles.confirmButton,
-                    { backgroundColor: theme.green },
-                  ]}
-                  onPress={handlePurchase}
-                >
-                  <Text style={styles.confirmButtonText}>
-                    Confirm & Buy Data
-                  </Text>
-                </TouchableOpacity>
-              )}
-
+            {transactionPin.length === 4 && !purchasing && (
               <TouchableOpacity
-                style={styles.cancelButton}
-                onPress={() => {
-                  if (!purchasing) {
-                    setPinModalVisible(false);
-                    setTransactionPin('');
-                  }
-                }}
-                disabled={purchasing}
+                style={[
+                  styles.confirmButton,
+                  { backgroundColor: theme.green },
+                ]}
+                onPress={handlePurchase}
               >
-                <Text style={[styles.cancelButtonText, { color: theme.muted }]}>
-                  Cancel
+                <Text style={styles.confirmButtonText}>
+                  Confirm & Buy Data
                 </Text>
               </TouchableOpacity>
-            </View>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
+            )}
+
+            <TouchableOpacity
+              style={styles.cancelButton}
+              onPress={() => {
+                if (!purchasing) {
+                  setPinModalVisible(false);
+                  setTransactionPin('');
+                }
+              }}
+              disabled={purchasing}
+            >
+              <Text style={[styles.cancelButtonText, { color: theme.muted }]}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       {/* FULL-SCREEN PROCESSING */}
@@ -1673,15 +1460,13 @@ const DataScreen = ({
                     <View
                       style={[
                         styles.resultIcon,
-                        {
-                          backgroundColor: isDark ? '#3B3320' : '#FFF7E5',
-                        },
+                        { backgroundColor: theme.background },
                       ]}
                     >
                       <Text
                         style={[
                           styles.resultIconText,
-                          { color: isDark ? '#F2D99A' : '#B7791F' },
+                          { color: theme.darkGreen },
                         ]}
                       >
                         …
@@ -1700,18 +1485,20 @@ const DataScreen = ({
                 );
               }
 
+              // failed
               return (
                 <>
                   <View
                     style={[
                       styles.resultIcon,
-                      {
-                        backgroundColor: isDark ? '#3C2222' : '#FCEEEE',
-                      },
+                      { backgroundColor: theme.background },
                     ]}
                   >
                     <Text
-                      style={[styles.resultIconText, { color: '#D64545' }]}
+                      style={[
+                        styles.resultIconText,
+                        { color: theme.darkGreen },
+                      ]}
                     >
                       ✕
                     </Text>
@@ -1804,10 +1591,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  flex: {
-    flex: 1,
-  },
-
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1847,33 +1630,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 20,
-  },
-
-  pendingBanner: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    marginTop: 8,
-  },
-
-  pendingBannerText: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: '600',
-  },
-
-  resetPendingButton: {
-    alignSelf: 'flex-start',
-    marginTop: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 13,
-    borderRadius: 9,
-  },
-
-  resetPendingText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
   },
 
   sectionTitle: {
@@ -2213,21 +1969,23 @@ const styles = StyleSheet.create({
 
   pinFullScreenOverlay: {
     flex: 1,
+    backgroundColor: '#FFFFFF',
   },
 
   pinFullScreenContainer: {
     flex: 1,
     width: '100%',
     alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 24,
+    paddingTop: 96,
     paddingBottom: 24,
+    borderRadius: 0,
   },
 
   pinSummary: {
     width: '100%',
     alignItems: 'center',
-    marginTop: 28,
+    marginTop: 34,
     marginBottom: 12,
   },
 
@@ -2244,7 +2002,6 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 5,
     backgroundColor: '#E9EDE5',
-    alignSelf: 'center',
     marginBottom: 20,
   },
 
@@ -2337,10 +2094,10 @@ const styles = StyleSheet.create({
   },
 
   pinBoxesContainer: {
-    marginTop: 32,
+    width: '100%',
+    marginTop: 36,
     position: 'relative',
     alignItems: 'center',
-    justifyContent: 'center',
   },
 
   pinBoxesRow: {
@@ -2350,10 +2107,10 @@ const styles = StyleSheet.create({
   },
 
   pinBox: {
-    width: 46,
-    height: 48,
+    width: 40,
+    height: 40,
     borderWidth: 1.5,
-    borderRadius: 10,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2364,9 +2121,14 @@ const styles = StyleSheet.create({
   },
 
   hiddenPinInput: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    width: 1,
+    height: 1,
     opacity: 0,
-  },
+    color: 'transparent',
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+  } as any,
 
   processingScreen: {
     flex: 1,
@@ -2395,7 +2157,7 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 24,
+    marginTop: 18,
   },
 
   confirmButtonText: {
