@@ -1,23 +1,4 @@
-Here is the complete, updated `App.tsx` fixing both **the TV plans issue** and **all the Lock Screen failures**.
 
-### What Was Making the Lock Screen Fail
-1. **`useEffect` Re-Run Loop on `passcodeConfigured`:** `tryBiometric` depended on `passcodeConfigured`, which caused the AppState `useEffect` to tear down and immediately re-run `checkAndLock()` every time `loadLockMethods` updated `passcodeConfigured`.
-2. **Locking on `AppState === 'inactive'`:** On iOS, the Face ID / Touch ID prompt itself triggers `'inactive'` → `'active'`, creating an infinite biometric/lock race. App lock now only locks on `'background'`.
-3. **`identifier` Missing When Session Expires:** If `/auth/me` returned `401` after session expiry, `identifier` stayed empty (`''`), making **Login** fail with *"Your registered login details could not be loaded"* and trapping the user with no way to sign out. `App.tsx` now persists the last login identifier in secure storage (`zenimonies_last_identifier`), allows manual phone/email entry if needed, and adds a **Sign Out / Switch Account** escape button.
-4. **Biometric Prompt Not Triggering on Cold Start + No Retry Button:** When `biometricEnabled` was `true`, cold-launching the app set `locked = true` without triggering `tryBiometric()`, and there was no button to retry biometrics after cancelling.
-5. **`TOKEN_EXPIRED` Not Handled in `unlockWithPasscode`:** `unlockWithPasscode` only checked `data?.code === 'SESSION_EXPIRED'`, missing `TOKEN_EXPIRED` / `TOKEN_INVALID` (which now trigger `/passcode/unlock` to renew the session).
-6. **Missing `KeyboardAvoidingView` / `ScrollView` on Lock Modal:** Keyboard could cover the passcode/password input and buttons on smaller screens.
-
-### TV Plans Fix Also Included
-- Added `provider` to `TVPackage` and `setTVPlans(...)` inside `loadTVPlans`.
-- Switched `loadTVPlans` to `Promise.allSettled` so one failing provider doesn't clear the others.
-- Changed `subscription_type` in `handleTVSubscribe` to `'change'` when subscribing with a selected `variation_code` package.
-
----
-
-### Complete Updated `App.tsx`
-
-```tsx
 import React, {
   useCallback,
   useEffect,
