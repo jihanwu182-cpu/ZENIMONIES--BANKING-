@@ -1,14 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  RefreshControl,
-  SafeAreaView,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  SafeAreaView,
+  ActivityIndicator,
+  TouchableOpacity,
 } from 'react-native';
 
 const GREEN = '#07803F';
@@ -20,7 +19,6 @@ const WHITE = '#FFFFFF';
 const BORDER = '#E5EBE7';
 
 const API_BASE = 'https://zenimonies-banking.onrender.com/api';
-const REQUEST_TIMEOUT_MS = 20000;
 
 type Props = {
   token: string;
@@ -83,7 +81,7 @@ const tiers: Tier[] = [
 
 const formatLevel = (value?: string | number) => {
   const parsed = Number(
-    String(value ?? '0').replace(/tier/gi, '').trim()
+    String(value ?? '0').replace(/tier/gi, '').trim(),
   );
 
   if (!Number.isFinite(parsed)) return 0;
@@ -95,11 +93,7 @@ const formatLimit = (value?: number | string | null) => {
   if (value === null) return 'Unlimited';
   if (value === undefined || value === '') return null;
 
-  const cleaned = String(value).replace(/,/g, '').trim();
-  if (!cleaned) return null;
-  if (cleaned.toLowerCase() === 'unlimited') return 'Unlimited';
-
-  const amount = Number(cleaned);
+  const amount = Number(value);
 
   if (!Number.isFinite(amount)) return String(value);
 
@@ -110,133 +104,78 @@ const formatLimit = (value?: number | string | null) => {
 
 const isPending = (value?: string | null) =>
   ['pending', 'under_review'].includes(
-    String(value || '').trim().toLowerCase()
+    String(value || '').trim().toLowerCase(),
   );
 
 export default function KYCScreen({
   token,
-  onBack,
   onSelect,
   verificationLevel = 0,
 }: Props) {
   const [currentLevel, setCurrentLevel] = useState(
-    formatLevel(verificationLevel)
+    formatLevel(verificationLevel),
   );
 
   const [kyc, setKyc] = useState<KycStatus>({});
   const [limits, setLimits] = useState<Limits>({});
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const isMountedRef = useRef(true);
-  const requestIdRef = useRef(0);
+  const fetchKycStatus = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const fetchKycStatus = useCallback(
-    async (isRefresh = false) => {
-      const requestId = ++requestIdRef.current;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        REQUEST_TIMEOUT_MS
-      );
-
-      try {
-        if (isRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
-        setError('');
-
-        if (!token) {
-          throw new Error('Session expired. Please log in again.');
-        }
-
-        const response = await fetch(`${API_BASE}/kyc/status`, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-          },
-          signal: controller.signal,
-        });
-
-        const rawText = await response.text();
-        let data: any = {};
-
-        if (rawText) {
-          try {
-            data = JSON.parse(rawText);
-          } catch {
-            if (!response.ok) {
-              throw new Error(
-                `Unable to retrieve KYC status (${response.status}).`
-              );
-            }
-            throw new Error('Invalid response received from the server.');
-          }
-        }
-
-        if (!response.ok || data?.success === false) {
-          throw new Error(
-            data?.message ||
-              data?.error ||
-              'Unable to retrieve KYC status.'
-          );
-        }
-
-        if (!isMountedRef.current || requestId !== requestIdRef.current) {
-          return;
-        }
-
-        const responseKyc =
-          data?.kyc ?? data?.data?.kyc ?? data?.data ?? data;
-
-        const responseLimits =
-          data?.limits ?? data?.data?.limits ?? {};
-
-        setKyc(responseKyc);
-        setLimits(responseLimits);
-        setCurrentLevel(formatLevel(responseKyc?.tier));
-      } catch (err: any) {
-        if (!isMountedRef.current || requestId !== requestIdRef.current) {
-          return;
-        }
-
-        const isAbort = err?.name === 'AbortError';
-        setError(
-          isAbort
-            ? 'Checking your verification status timed out. Please try again.'
-            : err?.message || 'Unable to load your verification status.'
-        );
-      } finally {
-        clearTimeout(timeoutId);
-        if (isMountedRef.current && requestId === requestIdRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+      if (!token) {
+        throw new Error('Session expired. Please log in again.');
       }
-    },
-    [token]
-  );
+
+      const response = await fetch(`${API_BASE}/kyc/status`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.message ||
+            data?.error ||
+            'Unable to retrieve KYC status.',
+        );
+      }
+
+      const responseKyc =
+        data?.kyc ??
+        data?.data?.kyc ??
+        data?.data ??
+        data;
+
+      const responseLimits =
+        data?.limits ??
+        data?.data?.limits ??
+        {};
+
+      setKyc(responseKyc);
+      setLimits(responseLimits);
+      setCurrentLevel(formatLevel(responseKyc?.tier));
+    } catch (err: any) {
+      setError(
+        err?.message || 'Unable to load your verification status.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
     fetchKycStatus();
   }, [fetchKycStatus]);
 
   const getStatus = (tierNumber: number) => {
-    if (error) {
-      return 'Unavailable';
-    }
-
     if (tierNumber <= currentLevel && currentLevel > 0) {
       return 'Verified';
     }
@@ -250,9 +189,10 @@ export default function KYCScreen({
 
     if (
       tierNumber === 2 &&
-      (isPending(kyc.tier_2_status) ||
+      (
         isPending(kyc.id_status) ||
-        isPending(kyc.tier_2_liveness_status))
+        isPending(kyc.tier_2_liveness_status)
+      )
     ) {
       return 'Pending';
     }
@@ -283,7 +223,8 @@ export default function KYCScreen({
   const getDailyLimit = (tier: Tier) => {
     if (tier.number === currentLevel) {
       return (
-        formatLimit(limits.daily_transfer_limit) ?? tier.dailyLimit
+        formatLimit(limits.daily_transfer_limit) ??
+        tier.dailyLimit
       );
     }
 
@@ -291,8 +232,6 @@ export default function KYCScreen({
   };
 
   const handleSelectTier = (tierNumber: number) => {
-    if (loading || !!error) return;
-
     const section =
       tierNumber === 1
         ? 'Tier 1 BVN or NIN Verification'
@@ -319,47 +258,23 @@ export default function KYCScreen({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor={BACKGROUND} />
-
-      {onBack && (
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={onBack}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Back to dashboard"
-          >
-            <Text style={styles.backButtonText}>‹</Text>
-          </TouchableOpacity>
-
-          <Text style={styles.headerTitle}>Verification</Text>
-
-          <View style={styles.headerSpacer} />
-        </View>
-      )}
-
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void fetchKycStatus(true)}
-            tintColor={GREEN}
-            colors={[GREEN]}
-          />
-        }
       >
         {/* Compact green verification banner */}
         <View style={styles.heroCard}>
-          <Text style={styles.brandText}>ZENIMONIES</Text>
+          <Text style={styles.brandText}>
+            ZENIMONIES
+          </Text>
 
-          <Text style={styles.heroTitle}>Identity Verification</Text>
+          <Text style={styles.heroTitle}>
+            Identity Verification
+          </Text>
 
           <Text style={styles.heroDescription}>
-            Complete your verification securely to unlock higher account
-            and transfer limits.
+            Complete your verification securely to unlock higher
+            account and transfer limits.
           </Text>
 
           <View style={styles.heroBadges}>
@@ -376,7 +291,9 @@ export default function KYCScreen({
             </View>
 
             <View style={styles.heroBadge}>
-              <Text style={styles.heroBadgeText}>₦ Nigerian Naira</Text>
+              <Text style={styles.heroBadgeText}>
+                ₦ Nigerian Naira
+              </Text>
             </View>
           </View>
         </View>
@@ -385,7 +302,7 @@ export default function KYCScreen({
         <View style={styles.currentLevelCard}>
           <View style={styles.levelNumberBox}>
             <Text style={styles.levelNumber}>
-              {loading ? '—' : error ? '!' : currentLevel}
+              {loading ? '—' : currentLevel}
             </Text>
           </View>
 
@@ -395,9 +312,7 @@ export default function KYCScreen({
             </Text>
 
             <Text style={styles.levelDescription}>
-              {error
-                ? 'Unable to verify your current level right now'
-                : 'Your approved ZENIMONIES verification level'}
+              Your approved ZENIMONIES verification level
             </Text>
           </View>
         </View>
@@ -416,7 +331,7 @@ export default function KYCScreen({
             <Text style={styles.errorText}>{error}</Text>
 
             <TouchableOpacity
-              onPress={() => void fetchKycStatus()}
+              onPress={fetchKycStatus}
               activeOpacity={0.8}
               style={styles.retryButton}
             >
@@ -428,30 +343,33 @@ export default function KYCScreen({
         {/* Verification tier cards */}
         {tiers.map((tier) => {
           const status = getStatus(tier.number);
-          const isAvailable = !loading && !error && status === 'Available';
 
           return (
             <TouchableOpacity
               key={tier.number}
-              activeOpacity={isAvailable ? 0.92 : 1}
-              disabled={!isAvailable}
+              activeOpacity={status === 'Available' ? 0.92 : 1}
+              disabled={loading || status !== 'Available'}
               onPress={() => handleSelectTier(tier.number)}
-              style={[
-                styles.tierCard,
-                isAvailable && styles.availableTierCard,
-              ]}
-              accessibilityRole={isAvailable ? 'button' : 'text'}
-              accessibilityState={{ disabled: !isAvailable }}
+              style={styles.tierCard}
             >
-              <Text style={styles.tierLabel}>TIER {tier.number}</Text>
+              <Text style={styles.tierLabel}>
+                TIER {tier.number}
+              </Text>
 
-              <Text style={styles.tierTitle}>{tier.title}</Text>
+              <Text style={styles.tierTitle}>
+                {tier.title}
+              </Text>
 
               <Text style={styles.tierDescription}>
                 {tier.description}
               </Text>
 
-              <View style={[styles.statusBadge, getBadgeStyle(status)]}>
+              <View
+                style={[
+                  styles.statusBadge,
+                  getBadgeStyle(status),
+                ]}
+              >
                 <Text
                   style={[
                     styles.statusBadgeText,
@@ -466,15 +384,15 @@ export default function KYCScreen({
                     ? '◷ Pending'
                     : status === 'Available'
                     ? 'Available'
-                    : status === 'Unavailable'
-                    ? 'Unavailable'
                     : '🔒 Locked'}
                 </Text>
               </View>
 
               <View style={styles.limitsBox}>
                 <View style={styles.limitRow}>
-                  <Text style={styles.limitLabel}>Account limit</Text>
+                  <Text style={styles.limitLabel}>
+                    Account limit
+                  </Text>
 
                   <Text style={styles.limitValue}>
                     {getAccountLimit(tier)}
@@ -493,21 +411,13 @@ export default function KYCScreen({
                   </Text>
                 </View>
               </View>
-
-              {isAvailable && (
-                <View style={styles.startTierButton}>
-                  <Text style={styles.startTierButtonText}>
-                    Start Tier {tier.number} Verification ›
-                  </Text>
-                </View>
-              )}
             </TouchableOpacity>
           );
         })}
 
         <Text style={styles.footerText}>
-          ZENIMONIES uses secure identity verification to help protect
-          your account and financial activities.
+          ZENIMONIES uses secure identity verification
+          to help protect your account and financial activities.
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -518,41 +428,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: BACKGROUND,
-  },
-
-  header: {
-    height: 54,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: WHITE,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER,
-  },
-
-  backButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-
-  backButtonText: {
-    fontSize: 34,
-    lineHeight: 38,
-    color: DARK_GREEN,
-    fontWeight: '600',
-  },
-
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: BLACK,
-  },
-
-  headerSpacer: {
-    width: 40,
   },
 
   scrollContent: {
@@ -712,11 +587,6 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
   },
 
-  availableTierCard: {
-    borderColor: GREEN,
-    borderWidth: 1.5,
-  },
-
   tierLabel: {
     color: '#159A4B',
     fontSize: 13,
@@ -820,21 +690,6 @@ const styles = StyleSheet.create({
   limitDivider: {
     height: 1,
     backgroundColor: '#E7ECE8',
-  },
-
-  startTierButton: {
-    marginTop: 16,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  startTierButtonText: {
-    color: WHITE,
-    fontSize: 14,
-    fontWeight: '900',
   },
 
   footerText: {
