@@ -85,6 +85,14 @@ const paystackRoutes = require('./routes/paystack');
 const {
   handlePaystackWebhook,
 } = require('./controllers/paystackWebhookController');
+// ============================================================
+// TERMII
+// ============================================================
+
+const {
+  handleTermiiDeliveryReport,
+} = require('./controllers/termiiWebhookController');
+
 
 // ============================================================
 // DOJAH
