@@ -6,6 +6,27 @@ const pool = require('../config/database');
 
 const handleTermiiDeliveryReport = async (req, res) => {
   try {
+    const secret = process.env.TERMII_WEBHOOK_SECRET;
+    const signature = req.get('x-termii-signature');
+
+    if (secret && signature && Buffer.isBuffer(req.rawBody)) {
+      const expected = crypto
+        .createHmac('sha512', secret)
+        .update(req.rawBody)
+        .digest('hex');
+
+      const sigBuf = Buffer.from(signature, 'utf8');
+      const expBuf = Buffer.from(expected, 'utf8');
+
+      if (
+        sigBuf.length !== expBuf.length ||
+        !crypto.timingSafeEqual(sigBuf, expBuf)
+      ) {
+        console.warn('[TERMII WEBHOOK] Invalid X-Termii-Signature');
+        return res.status(401).json({ success: false });
+      }
+    }
+
     const payload = req.body || {};
 
     console.log('[TERMII DELIVERY REPORT]', {
@@ -24,7 +45,6 @@ const handleTermiiDeliveryReport = async (req, res) => {
   } catch (error) {
     console.error('[TERMII WEBHOOK ERROR]', error.message);
 
-    // Return 200 so Termii does not repeatedly retry malformed pings
     return res.status(200).json({
       success: false,
       received: true,
