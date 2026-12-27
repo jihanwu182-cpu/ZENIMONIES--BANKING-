@@ -101,6 +101,16 @@ const {
   handleSogoWebhook,
 } = require('./controllers/sogoWebhookController');
 
+/* ============================================================
+   TERMII WEBHOOK — SMS DELIVERY REPORTS
+   ============================================================ */
+
+app.post(
+  '/api/webhooks/termii',
+  handleTermiiDeliveryReport
+);
+
+
 // ============================================================
 // APP
 // ============================================================
