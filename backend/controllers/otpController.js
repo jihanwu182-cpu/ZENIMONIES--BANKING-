@@ -1,4 +1,3 @@
-
 const crypto = require('crypto');
 const pool = require('../config/database');
 
@@ -13,6 +12,7 @@ const {
 const OTP_LENGTH = 6;
 const OTP_EXPIRY_MINUTES = 10;
 const MAX_OTP_ATTEMPTS = 5;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 // ============================================================
 // HELPERS
@@ -37,6 +37,42 @@ const isValidStoredHash = (storedHash) => {
     typeof storedHash === 'string' &&
     /^[a-f0-9]{64}$/i.test(storedHash)
   );
+};
+
+// Ensures Nigerian numbers are formatted as 234XXXXXXXXXX for Termii DND
+const normalizeNigerianPhone = (phone) => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.startsWith('234') && digits.length === 13) return digits;
+  if (digits.startsWith('0') && digits.length === 11) {
+    return `234${digits.slice(1)}`;
+  }
+  return digits;
+};
+
+const logAuditSafely = async ({
+  userId,
+  action,
+  description,
+  ipAddress,
+  userAgent,
+}) => {
+  try {
+    await pool.query(
+      `
+      INSERT INTO audit_logs (
+        user_id,
+        action,
+        description,
+        ip_address,
+        user_agent
+      )
+      VALUES ($1, $2, $3, $4, $5)
+      `,
+      [userId, action, description, ipAddress, userAgent]
+    );
+  } catch (err) {
+    console.error('Audit log error (non-blocking):', err.message);
+  }
 };
 
 // ============================================================
@@ -83,11 +119,39 @@ const sendPhoneOtp = async (req, res) => {
       });
     }
 
-    if (!user.phone) {
+    const formattedPhone = normalizeNigerianPhone(user.phone);
+    if (!formattedPhone || formattedPhone.length < 10) {
       return res.status(400).json({
         success: false,
-        message: 'No phone number is registered on this account.',
+        message: 'No valid phone number is registered on this account.',
       });
+    }
+
+    // Enforce 60-second resend cooldown to protect Termii SMS balance
+    const recentResult = await pool.query(
+      `
+      SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - created_at)) AS elapsed_seconds
+      FROM security_tokens
+      WHERE user_id = $1
+        AND token_type = 'phone_verification'
+      ORDER BY created_at DESC
+      LIMIT 1
+      `,
+      [userId]
+    );
+
+    if (recentResult.rows.length > 0) {
+      const elapsed = Math.floor(
+        Number(recentResult.rows[0].elapsed_seconds || 0)
+      );
+      if (elapsed < RESEND_COOLDOWN_SECONDS) {
+        const waitSeconds = RESEND_COOLDOWN_SECONDS - elapsed;
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${waitSeconds} seconds before requesting another code.`,
+          retry_after_seconds: waitSeconds,
+        });
+      }
     }
 
     // Invalidate all previous unused OTPs.
@@ -129,28 +193,18 @@ const sendPhoneOtp = async (req, res) => {
 
     // Send SMS through the existing Termii service.
     await sendTermiiOtp({
-      phone: user.phone,
+      phone: formattedPhone,
       otp,
     });
 
-    await pool.query(
-      `
-      INSERT INTO audit_logs (
-        user_id,
-        action,
-        description,
-        ip_address,
-        user_agent
-      )
-      VALUES ($1, 'phone_otp_requested', $2, $3, $4)
-      `,
-      [
-        userId,
-        'Phone verification OTP sent through Termii.',
-        req.ip || null,
-        req.get('user-agent') || null,
-      ]
-    );
+    // Non-blocking audit log so DB blips never invalidate a sent SMS.
+    await logAuditSafely({
+      userId,
+      action: 'phone_otp_requested',
+      description: 'Phone verification OTP sent through Termii.',
+      ipAddress: req.ip || null,
+      userAgent: req.get('user-agent') || null,
+    });
 
     return res.status(200).json({
       success: true,
@@ -158,14 +212,10 @@ const sendPhoneOtp = async (req, res) => {
         'Verification code has been sent to your registered phone number.',
       expires_in_minutes: OTP_EXPIRY_MINUTES,
     });
-
   } catch (error) {
-    console.error(
-      'Send phone OTP error:',
-      error.message
-    );
+    console.error('Send phone OTP error:', error.message);
 
-    // Invalidate the OTP if sending or audit logging fails.
+    // Invalidate the OTP if sending fails.
     if (savedTokenId) {
       try {
         await pool.query(
@@ -207,9 +257,7 @@ const sendPhoneOtp = async (req, res) => {
 const verifyPhoneOtp = async (req, res) => {
   const userId = req.user?.id;
 
-  const otp = String(
-    req.body?.otp || ''
-  ).trim();
+  const otp = String(req.body?.otp || '').trim();
 
   if (!userId) {
     return res.status(401).json({
@@ -293,9 +341,7 @@ const verifyPhoneOtp = async (req, res) => {
     const token = tokenResult.rows[0];
 
     // Check expiry.
-    if (
-      new Date(token.expires_at).getTime() <= Date.now()
-    ) {
+    if (new Date(token.expires_at).getTime() <= Date.now()) {
       await client.query(
         `
         UPDATE security_tokens
@@ -361,22 +407,12 @@ const verifyPhoneOtp = async (req, res) => {
       });
     }
 
-    const suppliedHash = Buffer.from(
-      hashOtp(otp),
-      'hex'
-    );
-
-    const storedHash = Buffer.from(
-      token.token_hash,
-      'hex'
-    );
+    const suppliedHash = Buffer.from(hashOtp(otp), 'hex');
+    const storedHash = Buffer.from(token.token_hash, 'hex');
 
     const validHash =
       suppliedHash.length === storedHash.length &&
-      crypto.timingSafeEqual(
-        suppliedHash,
-        storedHash
-      );
+      crypto.timingSafeEqual(suppliedHash, storedHash);
 
     // Incorrect OTP: increment attempts atomically.
     if (!validHash) {
@@ -415,8 +451,7 @@ const verifyPhoneOtp = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Invalid verification code.',
-        attempts_remaining:
-          Math.max(0, MAX_OTP_ATTEMPTS - attempts),
+        attempts_remaining: Math.max(0, MAX_OTP_ATTEMPTS - attempts),
       });
     }
 
@@ -470,22 +505,17 @@ const verifyPhoneOtp = async (req, res) => {
       message: 'Phone number verified successfully.',
       verified: true,
     });
-
   } catch (error) {
     try {
       await client.query('ROLLBACK');
     } catch (_) {}
 
-    console.error(
-      'Verify phone OTP error:',
-      error.message
-    );
+    console.error('Verify phone OTP error:', error.message);
 
     return res.status(500).json({
       success: false,
       message: 'Unable to verify phone number.',
     });
-
   } finally {
     client.release();
   }
