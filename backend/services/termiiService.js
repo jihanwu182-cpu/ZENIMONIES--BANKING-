@@ -1,9 +1,8 @@
-
 const axios = require('axios');
 
 const BASE_URL = (
   process.env.TERMII_BASE_URL ||
-  'https://v4.api.termii.com'
+  'https://termii.com'
 ).replace(/\/+$/, '');
 
 const API_KEY = process.env.TERMII_API_KEY;
@@ -42,7 +41,7 @@ async function sendPhoneOtp({ phone, otp }) {
         api_key: API_KEY,
         to,
         from: SENDER_ID,
-        sms: `Your ZENIMONIES verification code is ${otp}. It expires in 10 minutes.`,
+        sms: `Your ZENIMONIES verification code is ${otp}. This code expires in 10 minutes. Do not share it with anyone.`,
         type: 'plain',
         channel: CHANNEL,
       },
