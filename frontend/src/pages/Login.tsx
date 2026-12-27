@@ -4,10 +4,11 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { Link, useNavigate } from 'react-router-dom';
 
 const API_URL =
-  (process.env.REACT_APP_API_URL || 'https://zenimonies-banking-1.onrender.com').replace(
+  (process.env.REACT_APP_API_URL || 'https://zenimonies-banking.onrender.com').replace(
     /\/+$/,
     ''
   );
+
 
 const MAX_PASSKEY_FAILURES = 3;
 
