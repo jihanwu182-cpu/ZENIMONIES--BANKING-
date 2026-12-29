@@ -1,4 +1,5 @@
 const pool = require('../config/database');
+const { diagnosePaymentIssue } = require('../services/aiDiagnosisService');
 
 const handleAiDiagnose = async (req, res) => {
   try {
@@ -12,71 +13,45 @@ const handleAiDiagnose = async (req, res) => {
       });
     }
 
-    // 1. Check the customer's real transaction in PostgreSQL
-    const txResult = transactionReference
-      ? await pool.query(
-          `SELECT transaction_reference, transaction_type, transaction_amount,
-                  transaction_status, bank_transfer_status, failure_reason
-           FROM agent_transactions_view
-           WHERE customer_id = $1
-             AND (
-               LOWER(transaction_reference) = LOWER($2)
-               OR LOWER(provider_reference) = LOWER($2)
-             )
-           LIMIT 1`,
-          [customerId, transactionReference.trim()]
-        )
-      : await pool.query(
-          `SELECT transaction_reference, transaction_type, transaction_amount,
-                  transaction_status, bank_transfer_status, failure_reason
-           FROM agent_transactions_view
-           WHERE customer_id = $1
-           ORDER BY transaction_created_at DESC
-           LIMIT 1`,
-          [customerId]
-        );
-
-    const tx = txResult.rows[0] || null;
-    const status = tx
-      ? (tx.bank_transfer_status || tx.transaction_status || '').toUpperCase()
-      : 'UNKNOWN';
-
-    // 2. Plain-English diagnosis based on real transaction status
-    let diagnosis = 'We are checking your payment with our banking partner.';
-    let nextStep = 'Please wait 10 minutes and check your receipt again.';
-
-    if (status === 'SUCCESS' || status === 'COMPLETED') {
-      diagnosis = `Your ${tx.transaction_type} of ₦${tx.transaction_amount} succeeded on our end.`;
-      nextStep = 'If the receiver has not seen it yet, share your receipt reference with their bank.';
-    } else if (status === 'PENDING' || status === 'PROCESSING') {
-      diagnosis = `Your ${tx.transaction_type} of ₦${tx.transaction_amount} is currently waiting for bank confirmation.`;
-      nextStep = 'Most pending transfers complete or reverse automatically within 15 to 30 minutes.';
-    } else if (status === 'FAILED' || status === 'REVERSED') {
-      diagnosis = `Your ${tx.transaction_type} of ₦${tx.transaction_amount} did not go through (${tx.failure_reason || 'bank network issue'}).`;
-      nextStep = 'Your money is safe and any debited amount reverses automatically to your wallet.';
+    if (!transactionReference && !userMessage) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a transaction reference or describe your issue.',
+      });
     }
 
-    // 3. Optional: Record the AI reply into support_messages if linked to a ticket
+    // Calls Voyage AI + MongoDB Atlas Vector Search + PostgreSQL transaction lookup
+    const result = await diagnosePaymentIssue({
+      customerId,
+      transactionReference,
+      userMessage,
+    });
+
+    // Optional: Record the AI reply into support_messages if linked to an open ticket
     if (ticketId) {
+      const assistantMessage = `${result.diagnosis.title}: ${result.diagnosis.explanation} Next step: ${result.diagnosis.nextStep}`;
+
       await pool.query(
         `INSERT INTO support_messages (ticket_id, sender_type, message, is_internal)
          VALUES ($1, 'assistant', $2, FALSE)`,
-        [ticketId, `${diagnosis} ${nextStep}`]
+        [ticketId, assistantMessage]
       );
     }
 
     return res.status(200).json({
       success: true,
-      transaction: tx,
-      diagnosis,
-      nextStep,
-      userMessage: userMessage || null,
+      transaction: result.transaction,
+      diagnosis: result.diagnosis.explanation,
+      title: result.diagnosis.title,
+      nextStep: result.diagnosis.nextStep,
+      escalateToHuman: result.diagnosis.escalateToHuman,
+      confidence: result.diagnosis.confidence,
     });
   } catch (error) {
-    console.error('[AI Support] Error:', error.message);
+    console.error('[AI Support] Diagnosis error:', error.message);
     return res.status(500).json({
       success: false,
-      message: 'Unable to check transaction right now.',
+      message: 'Unable to run AI payment diagnosis right now.',
     });
   }
 };
