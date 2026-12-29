@@ -1,32 +1,26 @@
 import React, { useState } from 'react';
-import axios from 'axios';
 import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  TextField,
-  Typography,
-  useMediaQuery,
-  useTheme,
-} from '@mui/material';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+  ActivityIndicator,
+  Modal,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 
-interface AskAiSupportButtonProps {
-  defaultReference?: string;
-  apiBaseUrl?: string;
-  buttonLabel?: string;
-}
+const API_BASE = 'https://onrender.com';
 
-interface DiagnosisResponse {
-  success: boolean;
+type AiSupportModalProps = {
+  visible: boolean;
+  token: string;
+  initialReference?: string;
+  onClose: () => void;
+};
+
+type DiagnosisData = {
   title?: string;
   diagnosis: string;
   nextStep: string;
@@ -35,224 +29,243 @@ interface DiagnosisResponse {
     reference: string;
     type: string;
     amount: string | number;
-    currency: string;
+    currency?: string;
     status: string;
-    recipientName?: string | null;
-    recipientBank?: string | null;
   } | null;
-}
+};
 
-export const AskAiSupportButton: React.FC<AskAiSupportButtonProps> = ({
-  defaultReference = '',
-  apiBaseUrl = process.env.REACT_APP_API_URL || '',
-  buttonLabel = 'Ask AI',
-}) => {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-
-  const [open, setOpen] = useState(false);
-  const [reference, setReference] = useState(defaultReference);
-  const [userMessage, setUserMessage] = useState('');
+export default function AiSupportModal({
+  visible,
+  token,
+  initialReference = '',
+  onClose,
+}: AiSupportModalProps) {
+  const [reference, setReference] = useState(initialReference);
+  const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<DiagnosisResponse | null>(null);
+  const [result, setResult] = useState<DiagnosisData | null>(null);
 
-  const handleOpen = () => {
-    setReference(defaultReference);
-    setError(null);
-    setResult(null);
-    setOpen(true);
-  };
-
-  const handleClose = () => {
-    if (!loading) setOpen(false);
-  };
-
-  const getAuthToken = () => {
-    return (
-      localStorage.getItem('zenimonies_token') ||
-      localStorage.getItem('token') ||
-      localStorage.getItem('authToken') ||
-      sessionStorage.getItem('zenimonies_token') ||
-      sessionStorage.getItem('token') ||
-      ''
-    );
-  };
-
-  const handleDiagnose = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDiagnose = async () => {
     setLoading(true);
     setError(null);
     setResult(null);
 
     try {
-      const token = getAuthToken();
-
-      const { data } = await axios.post<DiagnosisResponse>(
-        `${apiBaseUrl}/api/ai-support/diagnose`,
-        {
-          transactionReference: reference.trim() || undefined,
-          userMessage: userMessage.trim() || undefined,
+      const response = await fetch(`${API_BASE}/ai-support/diagnose`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-        {
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-        }
-      );
+        body: JSON.stringify({
+          transactionReference: reference.trim() || undefined,
+          userMessage: message.trim() || undefined,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || data?.success !== true) {
+        throw new Error(
+          data?.message || 'Unable to run AI check right now. Please try again.'
+        );
+      }
 
       setResult(data);
     } catch (err: any) {
-      const msg =
-        err?.response?.data?.message ||
-        'Unable to run AI check right now. Please try again.';
-      setError(msg);
+      setError(err?.message || 'Network error. Please check your connection.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <>
-      <Button
-        variant="contained"
-        startIcon={<AutoAwesomeIcon />}
-        onClick={handleOpen}
-        sx={{
-          textTransform: 'none',
-          borderRadius: 999,
-          px: 2.2,
-          py: 1.1,
-          fontWeight: 700,
-          background: 'linear-gradient(135deg, #079447, #007a3f)',
-          boxShadow: '0 8px 20px rgba(7, 148, 71, 0.35)',
-          '&:hover': {
-            background: 'linear-gradient(135deg, #067d3c, #006634)',
-          },
-        }}
-      >
-        {buttonLabel}
-      </Button>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Zenimonies AI Support</Text>
+          <TouchableOpacity onPress={onClose} disabled={loading}>
+            <Text style={styles.closeText}>Close</Text>
+          </TouchableOpacity>
+        </View>
 
-      <Dialog
-        open={open}
-        onClose={handleClose}
-        fullWidth
-        fullScreen={isMobile}
-        maxWidth="sm"
-      >
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <AutoAwesomeIcon sx={{ color: '#079447' }} />
-          <span>Zenimonies AI Payment Assistant</span>
-        </DialogTitle>
+        <ScrollView contentContainerStyle={styles.content}>
+          <Text style={styles.subtitle}>
+            Enter a transaction reference or describe your issue. Leave the
+            reference blank to automatically check your latest transaction.
+          </Text>
 
-        <form onSubmit={handleDiagnose}>
-          <DialogContent dividers>
-            <Stack spacing={2.5}>
-              <Typography variant="body2" color="text.secondary">
-                Enter a transaction reference or describe what happened. Leave the
-                reference blank to automatically check your latest transaction.
-              </Typography>
+          <Text style={styles.label}>Transaction Reference (Optional)</Text>
+          <TextInput
+            style={styles.input}
+            value={reference}
+            onChangeText={setReference}
+            placeholder="e.g. ZEN-20261230-XXXX"
+            autoCapitalize="characters"
+            editable={!loading}
+          />
 
-              <TextField
-                label="Transaction Reference (Optional)"
-                placeholder="e.g. ZEN-20261230-XXXX"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                fullWidth
-                size="small"
-              />
+          <Text style={styles.label}>What issue are you having?</Text>
+          <TextInput
+            style={[styles.input, styles.textArea]}
+            value={message}
+            onChangeText={setMessage}
+            placeholder="e.g. My bank transfer is still pending / Airtime not received"
+            multiline
+            numberOfLines={3}
+            editable={!loading}
+          />
 
-              <TextField
-                label="What issue are you having?"
-                placeholder="e.g. My bank transfer is still pending / Airtime not received"
-                value={userMessage}
-                onChange={(e) => setUserMessage(e.target.value)}
-                multiline
-                rows={3}
-                fullWidth
-              />
+          <TouchableOpacity
+            style={styles.primaryButton}
+            onPress={() => void handleDiagnose()}
+            disabled={loading}
+            activeOpacity={0.85}
+          >
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.primaryButtonText}>Check with AI</Text>
+            )}
+          </TouchableOpacity>
 
-              {error && <Alert severity="error">{error}</Alert>}
+          {!!error && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          )}
 
-              {result && (
-                <Box
-                  sx={{
-                    p: 2,
-                    borderRadius: 2,
-                    bgcolor: '#f6faf8',
-                    border: '1px solid #d2eee0',
-                  }}
-                >
-                  <Stack spacing={1.25}>
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 1,
-                      }}
-                    >
-                      <Typography variant="subtitle1" fontWeight={700} color="#063b2d">
-                        {result.title || 'AI Payment Diagnosis'}
-                      </Typography>
-                      {result.transaction?.status && (
-                        <Chip
-                          size="small"
-                          color={
-                            result.transaction.status.toUpperCase() === 'SUCCESS'
-                              ? 'success'
-                              : 'warning'
-                          }
-                          label={`Status: ${result.transaction.status}`}
-                        />
-                      )}
-                    </Box>
+          {result && (
+            <View style={styles.resultCard}>
+              <View style={styles.resultHeader}>
+                <Text style={styles.resultTitle}>
+                  {result.title || 'AI Payment Diagnosis'}
+                </Text>
+                {!!result.transaction?.status && (
+                  <View style={styles.statusBadge}>
+                    <Text style={styles.statusBadgeText}>
+                      {result.transaction.status.toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+              </View>
 
-                    {result.transaction && (
-                      <Typography variant="caption" color="text.secondary">
-                        Ref: {result.transaction.reference} •{' '}
-                        {result.transaction.currency || '₦'}
-                        {result.transaction.amount} ({result.transaction.type})
-                      </Typography>
-                    )}
-
-                    <Typography variant="body2">{result.diagnosis}</Typography>
-
-                    <Alert
-                      icon={<CheckCircleOutlineIcon fontSize="inherit" />}
-                      severity={result.escalateToHuman ? 'warning' : 'info'}
-                    >
-                      <strong>Next Step:</strong> {result.nextStep}
-                    </Alert>
-                  </Stack>
-                </Box>
+              {result.transaction && (
+                <Text style={styles.txMeta}>
+                  Ref: {result.transaction.reference} • ₦
+                  {result.transaction.amount} ({result.transaction.type})
+                </Text>
               )}
-            </Stack>
-          </DialogContent>
 
-          <DialogActions sx={{ px: 3, py: 2 }}>
-            <Button onClick={handleClose} disabled={loading}>
-              Close
-            </Button>
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={loading}
-              sx={{ bgcolor: '#079447', '&:hover': { bgcolor: '#067d3c' } }}
-              startIcon={
-                loading ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeIcon />
-              }
-            >
-              {loading ? 'Checking...' : 'Check with AI'}
-            </Button>
-          </DialogActions>
-        </form>
-      </Dialog>
-    </>
+              <Text style={styles.diagnosisText}>{result.diagnosis}</Text>
+
+              <View style={styles.nextStepBox}>
+                <Text style={styles.nextStepTitle}>Next Step</Text>
+                <Text style={styles.nextStepText}>{result.nextStep}</Text>
+              </View>
+            </View>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
   );
-};
+}
 
-export default AskAiSupportButton;
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5EBE8',
+  },
+  headerTitle: { fontSize: 18, fontWeight: '800', color: '#063B2D' },
+  closeText: { fontSize: 15, fontWeight: '700', color: '#087A45' },
+  content: { padding: 20 },
+  subtitle: { fontSize: 13, lineHeight: 20, color: '#66756E', marginBottom: 18 },
+  label: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#172018',
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#DDE5DE',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: '#172018',
+    backgroundColor: '#FFFFFF',
+  },
+  textArea: { minHeight: 84, textAlignVertical: 'top' },
+  primaryButton: {
+    marginTop: 20,
+    minHeight: 52,
+    borderRadius: 14,
+    backgroundColor: '#087A45',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  errorBox: {
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#FFF4F2',
+    borderWidth: 1,
+    borderColor: '#FECDCA',
+  },
+  errorText: { color: '#B42318', fontSize: 13 },
+  resultCard: {
+    marginTop: 20,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: '#F6FAF8',
+    borderWidth: 1,
+    borderColor: '#D2EEE0',
+  },
+  resultHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  resultTitle: { fontSize: 16, fontWeight: '800', color: '#063B2D', flex: 1 },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#E8F5ED',
+  },
+  statusBadgeText: { fontSize: 11, fontWeight: '800', color: '#087A45' },
+  txMeta: { fontSize: 12, color: '#66756E', marginTop: 6 },
+  diagnosisText: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: '#172018',
+    marginTop: 12,
+  },
+  nextStepBox: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D2EEE0',
+  },
+  nextStepTitle: { fontSize: 12, fontWeight: '800', color: '#087A45' },
+  nextStepText: { fontSize: 13, lineHeight: 19, color: '#344054', marginTop: 4 },
+});
