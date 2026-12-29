@@ -75,6 +75,8 @@ const {
 const {
   startAnnouncementPublisher,
 } = require('./jobs/announcementPublisher');
+const aiSupportRoutes = require('./routes/aiSupportRoutes');
+
 
 // ============================================================
 // PAYSTACK
@@ -458,6 +460,8 @@ app.use(
   '/api/customer-care',
   customerCareRoutes
 );
+app.use('/api/ai-support', aiSupportRoutes);
+
 // ============================================================
 // PASSKEY
 // ============================================================
