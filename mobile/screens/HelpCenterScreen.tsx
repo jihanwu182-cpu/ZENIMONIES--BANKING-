@@ -331,7 +331,6 @@ export default function HelpCenterScreen({
     <SafeAreaView style={styles.container}>
       <StatusBar
         barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={colors.background}
       />
 
       <View style={styles.header}>
