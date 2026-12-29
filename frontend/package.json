@@ -1,6 +1,6 @@
 {
   "name": "zenimonies-frontend",
-  "version": "8.21.0",
+  "version": "3.45.0",
   "private": true,
   "dependencies": {
     "@simplewebauthn/browser": "^14.0.0",
