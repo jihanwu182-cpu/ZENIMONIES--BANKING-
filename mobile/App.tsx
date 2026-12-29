@@ -59,6 +59,8 @@ import ExternalBankTransferPinScreen from './screens/ExternalBankTransferPinScre
 import ExternalBankTransferSuccessScreen from './screens/ExternalBankTransferSuccessScreen';
 import KYCScreen from './screens/KYCScreen';
 import HelpCenterScreen from './screens/HelpCenterScreen';
+import AiSupportModal from './components/AiSupportModal';
+
 
 import {
   registerPushNotifications,
@@ -559,6 +561,11 @@ const [profileReturnScreen, setProfileReturnScreen] =
 
   const [selectedTransaction, setSelectedTransaction] =
     useState<Transaction | null>(null);
+
+  const [aiSupportVisible, setAiSupportVisible] = useState(false);
+  const [aiReference, setAiReference] = useState('');
+
+
 
  // ====================================================
 // INTERNAL TRANSFER DRAFT
@@ -3112,29 +3119,28 @@ if (screen === 'kyc' && session) {
   // ====================================================
 
   if (screen === 'help' && session) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
 
-        <HelpCenterScreen
-          onBack={() => setScreen('home')}
-          onSupportPress={(type) => {
-            const supportTitles: Record<string, string> = {
-              general: 'Contact Support',
-              transaction: 'Report a Transaction',
-              security: 'Suspicious Activity',
-              'account-access': 'Account Access',
-            };
+      <HelpCenterScreen
+        onBack={() => setScreen('home')}
+        onSupportPress={() => {
+          setAiReference('');
+          setAiSupportVisible(true);
+        }}
+      />
 
-            Alert.alert(
-              supportTitles[type] || 'ZENIMONIES Support',
-              'This support request flow has not been connected yet. Please contact the official ZENIMONIES support channel while this feature is being completed.'
-            );
-          }}
-        />
-      </SafeAreaView>
-    );
-  }
+      <AiSupportModal
+        visible={aiSupportVisible}
+        token={session.token}
+        initialReference={aiReference}
+        onClose={() => setAiSupportVisible(false)}
+      />
+    </SafeAreaView>
+  );
+}
+
 
   // ====================================================
   // PERSONAL DASHBOARD
