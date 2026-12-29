@@ -305,7 +305,8 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
 
   const [pinError, setPinError] = useState('');
 
-  const pinInputRef = useRef<TextInput>(null);
+  const pinInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
+
 
   // --------------------------------------------------
   // PAYMENT RESULT
@@ -1396,7 +1397,6 @@ const InsuranceScreen: React.FC<InsuranceScreenProps> = ({
     <SafeAreaView style={styles.container}>
       <StatusBar
         barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={colors.background}
       />
 
       <View style={styles.header}>
