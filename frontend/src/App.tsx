@@ -89,6 +89,7 @@ import HelpCenter from './pages/HelpCenter.tsx';
 import Support from './pages/Support.tsx';
 import ThemeProvider from './theme/Theme.tsx';
 import ZeniAgentDemo from './components/ZeniAgentDemo.tsx';
+import AskAiSupportButton from './components/AskAiSupportButton.tsx';
 
 
 // ==================== ADMIN ====================
@@ -543,10 +544,21 @@ const CustomerCareRoutes: React.FC = () => {
 // ============================================================
 
 const CustomerRoutes: React.FC = () => {
+  const location = useLocation();
+  const hideAiButtonPaths = [
+    '/login',
+    '/register',
+    '/forgot-password',
+    '/reset-password',
+    '/account-locked',
+    '/verify-phone',
+    '/verify-otp',
+  ];
+  const showFloatingAi = !hideAiButtonPaths.includes(location.pathname);
+
   return (
     <SessionGuard>
       <Routes>
-
         {/* ================= AUTHENTICATION ================= */}
 
         <Route path="/login" element={<Login />} />
@@ -562,11 +574,10 @@ const CustomerRoutes: React.FC = () => {
           path="/reset-password"
           element={<ResetPassword />}
         />
-        <Route 
-          path="/agent-demo" 
-          element={<ZeniAgentDemo />} 
-          />
-
+        <Route
+          path="/agent-demo"
+          element={<ZeniAgentDemo />}
+        />
 
         {/* ================= SECURITY ================= */}
 
@@ -823,11 +834,24 @@ const CustomerRoutes: React.FC = () => {
           path="*"
           element={<Navigate to="/dashboard" replace />}
         />
-
       </Routes>
+
+      {showFloatingAi && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            right: 24,
+            zIndex: 1300,
+          }}
+        >
+          <AskAiSupportButton buttonLabel="Ask AI" />
+        </div>
+      )}
     </SessionGuard>
   );
 };
+
 
 // ============================================================
 // MAIN ROUTER SWITCH
