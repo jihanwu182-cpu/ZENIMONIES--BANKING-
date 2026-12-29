@@ -198,7 +198,8 @@ const EducationScreen: React.FC<EducationScreenProps> = ({
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [transactionPin, setTransactionPin] = useState('');
   const [pinError, setPinError] = useState('');
-  const pinInputRef = useRef<TextInput>(null);
+  const pinInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
+
 
   const [processingVisible, setProcessingVisible] = useState(false);
   const [resultModalVisible, setResultModalVisible] = useState(false);
