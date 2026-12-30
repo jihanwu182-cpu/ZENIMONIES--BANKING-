@@ -11,7 +11,9 @@ import {
   View,
 } from 'react-native';
 
-const API_BASE = 'https://onrender.com';
+const API_BASE =
+  'https://zenimonies-banking.onrender.com/api';
+
 
 type AiSupportModalProps = {
   visible: boolean;
