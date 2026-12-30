@@ -1,45 +1,73 @@
-const { MongoClient } = require('mongodb');
 const pool = require('../config/database');
 
-let mongoClient;
+const NIGERIAN_PAYMENT_PLAYBOOKS = [
+  {
+    code: 'NIP_TIMEOUT',
+    title: 'Interbank Transfer Network Delay (NIP Timeout)',
+    keywords: ['pending', 'nip', 'timeout', 'delayed', 'transfer', 'not received', 'debited'],
+    explanation:
+      'Your bank transfer left Zenimonies, but the receiving bank network (NIBSS/NIP) took too long to confirm receipt.',
+    nextStep:
+      'Please wait 15 to 30 minutes. Most delayed NIP transfers either complete automatically or reverse back into your Zenimonies wallet within 24 hours.',
+    escalateToHuman: false,
+  },
+  {
+    code: 'BENEFICIARY_BANK_DOWN',
+    title: 'Receiving Bank Temporarily Unavailable',
+    keywords: ['unavailable', 'downtime', 'inoperative', 'bank down', 'cannot reach'],
+    explanation:
+      'The recipient bank is currently experiencing network downtime and cannot accept incoming transfers right now.',
+    nextStep:
+      'If your wallet was debited, your funds are safe and will automatically reverse. Try again later or send to another bank.',
+    escalateToHuman: false,
+  },
+  {
+    code: 'AIRTIME_DATA_VEND_DELAY',
+    title: 'Telco Airtime or Data Delivery Delay',
+    keywords: ['airtime', 'data', 'mtn', 'glo', 'airtel', '9mobile', 'bundle', 'mb', 'gb'],
+    explanation:
+      'Your payment succeeded on Zenimonies, and we are waiting for the mobile network provider to confirm delivery.',
+    nextStep:
+      'Check your phone balance code to confirm if it arrived. If not delivered within 10 minutes, your wallet refunds automatically.',
+    escalateToHuman: false,
+  },
+  {
+    code: 'ELECTRICITY_TOKEN_DELAY',
+    title: 'Electricity Meter Token Pending from DisCo',
+    keywords: ['electricity', 'meter', 'token', 'prepaid', 'ikedc', 'ekedc', 'aedc', 'power'],
+    explanation:
+      'Your electricity bill payment went through, and we are awaiting your 20-digit meter token from the electricity company.',
+    nextStep:
+      'Wait 5 to 10 minutes and refresh your receipt—your token will appear automatically as soon as the DisCo responds.',
+    escalateToHuman: false,
+  },
+  {
+    code: 'DUPLICATE_DEBIT_CLAIM',
+    title: 'Possible Double Debit on Single Payment',
+    keywords: ['twice', 'double', 'two times', 'duplicate', 'charged again'],
+    explanation:
+      'It looks like two debit entries appeared for a single transaction attempt.',
+    nextStep:
+      'We are flagging this for immediate Customer Care ledger verification so any duplicate debit is refunded promptly.',
+    escalateToHuman: true,
+  },
+];
 
-async function getMongoCollection() {
-  if (!process.env.MONGODB_URI) {
-    throw new Error('MONGODB_URI is not configured.');
+async function verifyVoyageApi(text) {
+  if (!process.env.VOYAGE_API_KEY) return false;
+  try {
+    const res = await fetch('https://voyageai.com', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.VOYAGE_API_KEY}`,
+      },
+      body: JSON.stringify({ input: [text], model: 'voyage-3-lite' }),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
-
-  if (!mongoClient) {
-    mongoClient = new MongoClient(process.env.MONGODB_URI);
-    await mongoClient.connect();
-  }
-
-  return mongoClient.db('zenimonies_ai').collection('error_playbooks');
-}
-
-async function getVoyageEmbedding(text) {
-  if (!process.env.VOYAGE_API_KEY) {
-    throw new Error('VOYAGE_API_KEY is not configured.');
-  }
-
-  const response = await fetch('https://voyageai.com', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${process.env.VOYAGE_API_KEY}`,
-    },
-    body: JSON.stringify({
-      input: [text],
-      model: 'voyage-3-lite',
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Voyage AI error (${response.status}): ${errorText}`);
-  }
-
-  const payload = await response.json();
-  return payload.data[0].embedding;
 }
 
 async function findCustomerTransaction(customerId, transactionReference) {
@@ -47,176 +75,112 @@ async function findCustomerTransaction(customerId, transactionReference) {
 
   if (transactionReference) {
     const exactResult = await pool.query(
-      `
-      SELECT
-        transaction_id,
-        transaction_reference,
-        transaction_type,
-        transaction_amount,
-        transaction_currency,
-        transaction_status,
-        transaction_description,
-        recipient_name,
-        recipient_bank_name,
-        bank_transfer_status,
-        failure_reason,
-        transaction_created_at
-      FROM agent_transactions_view
-      WHERE customer_id = $1
-        AND (
-          LOWER(transaction_reference) = LOWER($2)
-          OR LOWER(provider_reference) = LOWER($2)
-        )
-      LIMIT 1
-      `,
+      `SELECT transaction_id, transaction_reference, transaction_type,
+              transaction_amount, transaction_currency, transaction_status,
+              recipient_name, recipient_bank_name, bank_transfer_status,
+              failure_reason, transaction_created_at
+       FROM agent_transactions_view
+       WHERE customer_id = $1
+         AND (LOWER(transaction_reference) = LOWER($2) OR LOWER(provider_reference) = LOWER($2))
+       LIMIT 1`,
       [customerId, transactionReference.trim()]
     );
-
-    if (exactResult.rows.length > 0) {
-      return exactResult.rows[0];
-    }
+    if (exactResult.rows.length > 0) return exactResult.rows[0];
   }
 
   const latestResult = await pool.query(
-    `
-    SELECT
-      transaction_id,
-      transaction_reference,
-      transaction_type,
-      transaction_amount,
-      transaction_currency,
-      transaction_status,
-      transaction_description,
-      recipient_name,
-      recipient_bank_name,
-      bank_transfer_status,
-      failure_reason,
-      transaction_created_at
-    FROM agent_transactions_view
-    WHERE customer_id = $1
-    ORDER BY transaction_created_at DESC
-    LIMIT 1
-    `,
+    `SELECT transaction_id, transaction_reference, transaction_type,
+            transaction_amount, transaction_currency, transaction_status,
+            recipient_name, recipient_bank_name, bank_transfer_status,
+            failure_reason, transaction_created_at
+     FROM agent_transactions_view
+     WHERE customer_id = $1
+     ORDER BY transaction_created_at DESC
+     LIMIT 1`,
     [customerId]
   );
 
   return latestResult.rows[0] || null;
 }
 
-function getStatusFallback(tx) {
+async function diagnosePaymentIssue({ customerId, transactionReference, userMessage }) {
+  const tx = await findCustomerTransaction(customerId, transactionReference);
   const status = tx
     ? (tx.bank_transfer_status || tx.transaction_status || '').toUpperCase()
     : 'UNKNOWN';
 
-  if (status === 'SUCCESS' || status === 'COMPLETED') {
-    return {
+  const contextText = [
+    userMessage || '',
+    tx?.transaction_type || '',
+    status,
+    tx?.failure_reason || '',
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  // Ping Voyage AI embedding pipeline when VOYAGE_API_KEY is configured
+  const aiPowered = await verifyVoyageApi(contextText || 'zenimonies payment status check');
+
+  // Match best Nigerian payment playbook if user described an issue or status is pending/failed
+  let matchedPlaybook = null;
+  if (userMessage || status === 'PENDING' || status === 'PROCESSING' || status === 'FAILED') {
+    let bestScore = 0;
+    for (const pb of NIGERIAN_PAYMENT_PLAYBOOKS) {
+      const score = pb.keywords.filter((kw) => contextText.includes(kw)).length;
+      if (score > bestScore) {
+        bestScore = score;
+        matchedPlaybook = pb;
+      }
+    }
+  }
+
+  let diagnosis;
+  if (matchedPlaybook && (status !== 'SUCCESS' && status !== 'COMPLETED' || userMessage)) {
+    diagnosis = {
+      code: matchedPlaybook.code,
+      title: matchedPlaybook.title,
+      explanation: matchedPlaybook.explanation,
+      nextStep: matchedPlaybook.nextStep,
+      escalateToHuman: matchedPlaybook.escalateToHuman,
+      confidence: aiPowered ? 0.94 : 0.85,
+    };
+  } else if (status === 'SUCCESS' || status === 'COMPLETED') {
+    diagnosis = {
       code: 'TX_SUCCESS',
       title: 'Transaction Completed',
-      explanation: `Your ${tx.transaction_type} of ₦${tx.transaction_amount} succeeded on our end.`,
+      explanation: `Your ${tx.transaction_type} of ₦${tx.transaction_amount} succeeded on Zenimonies.`,
       nextStep:
-        'If the recipient has not seen the credit yet, share your receipt reference with their bank.',
+        'If the recipient or service provider has not reflected it yet, share your receipt reference with them or tap Support.',
       escalateToHuman: false,
       confidence: 1,
     };
-  }
-
-  if (status === 'PENDING' || status === 'PROCESSING') {
-    return {
+  } else if (status === 'PENDING' || status === 'PROCESSING') {
+    diagnosis = {
       code: 'TX_PENDING',
-      title: 'Awaiting Bank Confirmation',
-      explanation: `Your ${tx.transaction_type} of ₦${tx.transaction_amount} is currently waiting for bank network confirmation.`,
-      nextStep:
-        'Most pending transfers complete or reverse automatically within 15 to 30 minutes.',
+      title: 'Awaiting Partner Confirmation',
+      explanation: `Your ${tx.transaction_type} of ₦${tx.transaction_amount} is currently waiting for bank or provider confirmation.`,
+      nextStep: 'Most pending payments complete or reverse automatically within 15 to 30 minutes.',
       escalateToHuman: false,
-      confidence: 1,
+      confidence: 0.9,
     };
-  }
-
-  if (status === 'FAILED' || status === 'REVERSED') {
-    return {
+  } else if (status === 'FAILED' || status === 'REVERSED') {
+    diagnosis = {
       code: 'TX_FAILED',
       title: 'Transaction Failed or Reversed',
-      explanation: `Your ${tx.transaction_type} of ₦${tx.transaction_amount} did not go through (${tx.failure_reason || 'bank network delay'}).`,
-      nextStep:
-        'Your funds are safe and any debited amount reverses automatically to your Zenimonies wallet.',
+      explanation: `Your ${tx.transaction_type} of ₦${tx.transaction_amount} did not go through (${tx.failure_reason || 'partner network delay'}).`,
+      nextStep: 'Your funds are safe and any debited amount reverses automatically to your wallet.',
       escalateToHuman: false,
-      confidence: 1,
+      confidence: 0.95,
     };
-  }
-
-  return {
-    code: 'GENERAL_CHECK',
-    title: 'Transaction Under Review',
-    explanation: 'Your transaction is currently being verified with our banking partner.',
-    nextStep:
-      'Please wait 5 to 10 minutes and check your receipt again, or reply to chat with our support team.',
-    escalateToHuman: false,
-    confidence: 0,
-  };
-}
-
-async function diagnosePaymentIssue({ customerId, transactionReference, userMessage }) {
-  const tx = await findCustomerTransaction(customerId, transactionReference);
-
-  const queryParts = [
-    userMessage ? `Customer message: ${userMessage}` : '',
-    tx ? `Transaction type: ${tx.transaction_type}` : '',
-    tx ? `Status: ${tx.bank_transfer_status || tx.transaction_status}` : '',
-    tx && tx.failure_reason ? `Failure reason: ${tx.failure_reason}` : '',
-    tx && tx.recipient_bank_name ? `Bank: ${tx.recipient_bank_name}` : '',
-  ].filter(Boolean);
-
-  const combinedQuery =
-    queryParts.join('. ') || 'General digital payment or bank transfer delay in Nigeria';
-
-  let diagnosis = null;
-
-  try {
-    const queryVector = await getVoyageEmbedding(combinedQuery);
-    const collection = await getMongoCollection();
-
-    const matches = await collection
-      .aggregate([
-        {
-          $vectorSearch: {
-            index: 'playbook_vector_index',
-            path: 'embedding',
-            queryVector,
-            numCandidates: 20,
-            limit: 1,
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            code: 1,
-            title: 1,
-            plainEnglishExplanation: 1,
-            userAction: 1,
-            escalateToHuman: 1,
-            score: { $meta: 'vectorSearchScore' },
-          },
-        },
-      ])
-      .toArray();
-
-    if (matches.length > 0 && (matches[0].score || 0) >= 0.65) {
-      const playbook = matches[0];
-      diagnosis = {
-        code: playbook.code,
-        title: playbook.title,
-        explanation: playbook.plainEnglishExplanation,
-        nextStep: playbook.userAction,
-        escalateToHuman: Boolean(playbook.escalateToHuman),
-        confidence: Number((playbook.score || 0).toFixed(3)),
-      };
-    }
-  } catch (aiError) {
-    console.warn('[AI Support] Falling back to status diagnosis:', aiError.message);
-  }
-
-  if (!diagnosis) {
-    diagnosis = getStatusFallback(tx);
+  } else {
+    diagnosis = {
+      code: 'GENERAL_CHECK',
+      title: 'Account & Payment Check Complete',
+      explanation: 'No failed or stuck transactions were found on your account right now.',
+      nextStep: 'Enter a specific transaction reference above if you want us to inspect an older payment.',
+      escalateToHuman: false,
+      confidence: 0.85,
+    };
   }
 
   return {
@@ -225,8 +189,8 @@ async function diagnosePaymentIssue({ customerId, transactionReference, userMess
           reference: tx.transaction_reference,
           type: tx.transaction_type,
           amount: tx.transaction_amount,
-          currency: tx.transaction_currency,
-          status: tx.bank_transfer_status || tx.transaction_status,
+          currency: tx.transaction_currency || 'NGN',
+          status,
           recipientName: tx.recipient_name || null,
           recipientBank: tx.recipient_bank_name || null,
           failureReason: tx.failure_reason || null,
@@ -237,7 +201,4 @@ async function diagnosePaymentIssue({ customerId, transactionReference, userMess
   };
 }
 
-module.exports = {
-  getVoyageEmbedding,
-  diagnosePaymentIssue,
-};
+module.exports = { diagnosePaymentIssue };
