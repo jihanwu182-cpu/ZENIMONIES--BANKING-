@@ -118,10 +118,8 @@ async function diagnosePaymentIssue({ customerId, transactionReference, userMess
     .join(' ')
     .toLowerCase();
 
-  // Ping Voyage AI embedding pipeline when VOYAGE_API_KEY is configured
   const aiPowered = await verifyVoyageApi(contextText || 'zenimonies payment status check');
 
-  // Match best Nigerian payment playbook if user described an issue or status is pending/failed
   let matchedPlaybook = null;
   if (userMessage || status === 'PENDING' || status === 'PROCESSING' || status === 'FAILED') {
     let bestScore = 0;
