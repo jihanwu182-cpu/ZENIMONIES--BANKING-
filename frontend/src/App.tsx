@@ -108,7 +108,7 @@ import SessionGuard from './components/SessionGuard.tsx';
 // AUTH SESSION HELPER (PREVENTS BACK-BUTTON LOGOUT TO HOME)
 // ============================================================
 
-const getAuthenticatedHomePath = (): string | null => {
+const getAuthenticatedCustomerPath = (): string | null => {
   const token =
     localStorage.getItem('zenimonies_token') ||
     localStorage.getItem('token') ||
@@ -122,14 +122,16 @@ const getAuthenticatedHomePath = (): string | null => {
     const user = rawUser ? JSON.parse(rawUser) : null;
     const role = String(user?.role || '').trim().toLowerCase();
 
-    if (role === 'customer_care') return '/customer-care';
-    if (role === 'admin') return '/admin/dashboard';
+    if (role === 'customer_care' || role === 'admin') {
+      return null;
+    }
   } catch {
     // Fallback to customer dashboard
   }
 
   return '/dashboard';
 };
+
 
 // ============================================================
 // ADMIN ERROR BOUNDARY
@@ -916,13 +918,18 @@ const AppRouter: React.FC = () => {
   // without logging in.
   // ==========================================================
 
-  if (pathname === '/') {
-    const authedPath = getAuthenticatedHomePath();
-    if (authedPath) {
-      return <Navigate to={authedPath} replace />;
-    }
-    return <Home />;
-  }
+  if (pathname === '/logout') {
+  localStorage.clear();
+  sessionStorage.clear();
+  return <Navigate to="/login" replace />;
+}
+
+// ... isAdminRoute and isCustomerCareRoute checks ...
+
+if (pathname === '/') {
+  return <Home />;
+}
+
 
   if (pathname === '/about') {
     return <About />;
