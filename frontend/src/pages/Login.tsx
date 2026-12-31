@@ -131,15 +131,6 @@ function navigateAfterLogin(
   navigate('/dashboard', { replace: true });
 }
 
-
-  if (role === 'admin') {
-    navigate('/admin/dashboard', { replace: true });
-    return;
-  }
-
-  navigate('/dashboard', { replace: true });
-}
-
 // ============================================================
 // ZENIMONIES LOGO — BRAND NAME ONLY
 // ============================================================
