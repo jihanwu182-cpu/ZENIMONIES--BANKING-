@@ -89,8 +89,6 @@ import HelpCenter from './pages/HelpCenter.tsx';
 import Support from './pages/Support.tsx';
 import ThemeProvider from './theme/Theme.tsx';
 import ZeniAgentDemo from './components/ZeniAgentDemo.tsx';
-import AskAiSupportButton from './components/AskAiSupportButton.tsx';
-
 
 // ==================== ADMIN ====================
 
@@ -105,6 +103,33 @@ import CustomerCareDashboard from './pages/CustomerCareDashboard.tsx';
 // ==================== SESSION ====================
 
 import SessionGuard from './components/SessionGuard.tsx';
+
+// ============================================================
+// AUTH SESSION HELPER (PREVENTS BACK-BUTTON LOGOUT TO HOME)
+// ============================================================
+
+const getAuthenticatedHomePath = (): string | null => {
+  const token =
+    localStorage.getItem('zenimonies_token') ||
+    localStorage.getItem('token') ||
+    sessionStorage.getItem('zenimonies_token') ||
+    sessionStorage.getItem('token');
+
+  if (!token) return null;
+
+  try {
+    const rawUser = localStorage.getItem('zenimonies_user');
+    const user = rawUser ? JSON.parse(rawUser) : null;
+    const role = String(user?.role || '').trim().toLowerCase();
+
+    if (role === 'customer_care') return '/customer-care';
+    if (role === 'admin') return '/admin/dashboard';
+  } catch {
+    // Fallback to customer dashboard
+  }
+
+  return '/dashboard';
+};
 
 // ============================================================
 // ADMIN ERROR BOUNDARY
@@ -544,26 +569,27 @@ const CustomerCareRoutes: React.FC = () => {
 // ============================================================
 
 const CustomerRoutes: React.FC = () => {
-  const location = useLocation();
-  const hideAiButtonPaths = [
-    '/login',
-    '/register',
-    '/forgot-password',
-    '/reset-password',
-    '/account-locked',
-    '/verify-phone',
-    '/verify-otp',
-  ];
-  const showFloatingAi = !hideAiButtonPaths.includes(location.pathname);
+  const authedPath = getAuthenticatedHomePath();
 
   return (
     <SessionGuard>
       <Routes>
+
         {/* ================= AUTHENTICATION ================= */}
 
-        <Route path="/login" element={<Login />} />
+        <Route
+          path="/login"
+          element={
+            authedPath ? <Navigate to={authedPath} replace /> : <Login />
+          }
+        />
 
-        <Route path="/register" element={<Register />} />
+        <Route
+          path="/register"
+          element={
+            authedPath ? <Navigate to={authedPath} replace /> : <Register />
+          }
+        />
 
         <Route
           path="/forgot-password"
@@ -834,24 +860,11 @@ const CustomerRoutes: React.FC = () => {
           path="*"
           element={<Navigate to="/dashboard" replace />}
         />
-      </Routes>
 
-      {showFloatingAi && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right: 24,
-            zIndex: 1300,
-          }}
-        >
-          <AskAiSupportButton buttonLabel="Ask AI" />
-        </div>
-      )}
+      </Routes>
     </SessionGuard>
   );
 };
-
 
 // ============================================================
 // MAIN ROUTER SWITCH
@@ -904,6 +917,10 @@ const AppRouter: React.FC = () => {
   // ==========================================================
 
   if (pathname === '/') {
+    const authedPath = getAuthenticatedHomePath();
+    if (authedPath) {
+      return <Navigate to={authedPath} replace />;
+    }
     return <Home />;
   }
 
