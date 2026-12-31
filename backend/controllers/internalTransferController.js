@@ -1,13 +1,8 @@
-
 const crypto = require('crypto');
 const pool = require('../config/database');
 const {
   sendPushNotificationToUser,
 } = require('../services/pushNotificationService');
-
-const {
-  applySpendSave,
-} = require('../services/saveWalletService');
 
 // ============================================================
 // ZENIMONIES BANKING
@@ -216,7 +211,6 @@ const findUserByPhone = async (req, res) => {
         is_verified: user.is_verified,
       },
     });
-
   } catch (error) {
     console.error(
       'Find Zenimonies user error:',
@@ -505,93 +499,27 @@ const transferToZenimoniesUser = async (req, res) => {
     }
 
     // ========================================================
-    // SPEND & SAVE SETTINGS
-    // ========================================================
-    //
-    // Read the sender's Save Wallet setting inside the SAME
-    // PostgreSQL transaction.
-    //
-    // If Spend & Save is disabled or not configured,
-    // save amount remains ₦0.00.
-    //
+    // TOTAL REQUIRED FROM SENDER (SPEND & SAVE DISABLED)
     // ========================================================
 
-    let spendSaveAmount = 0;
-
-    const spendSaveWalletResult =
-      await client.query(
-        `
-        SELECT
-          id,
-          balance,
-          spend_save_enabled,
-          spend_save_amount
-        FROM save_wallets
-        WHERE account_id = $1
-          AND user_id = $2
-        LIMIT 1
-        FOR UPDATE
-        `,
-        [
-          senderAccount.id,
-          senderUserId,
-        ]
-      );
-
-    if (spendSaveWalletResult.rowCount > 0) {
-      const spendSaveWallet =
-        spendSaveWalletResult.rows[0];
-
-      if (spendSaveWallet.spend_save_enabled) {
-        const configuredAmount =
-          Number(
-            spendSaveWallet.spend_save_amount
-          );
-
-        if (
-          Number.isFinite(configuredAmount) &&
-          configuredAmount > 0
-        ) {
-          spendSaveAmount =
-            Math.round(configuredAmount * 100) / 100;
-        }
-      }
-    }
-
-    // ========================================================
-    // TOTAL REQUIRED FROM SENDER
-    // ========================================================
-    //
-    // Transfer amount
-    // + transfer fee
-    // + Spend & Save amount
-    //
-    // ========================================================
+    const spendSaveAmount = 0;
 
     const totalDebit =
       transferAmount +
-      transactionFee +
-      spendSaveAmount;
+      transactionFee;
 
     if (senderBalance < totalDebit) {
       await client.query('ROLLBACK');
       transactionStarted = false;
 
-      let message =
-        `Insufficient account balance. You need ₦${formatNaira(totalDebit)}.`;
-
-      if (spendSaveAmount > 0) {
-        message +=
-          ` This includes ₦${formatNaira(spendSaveAmount)} for Spend & Save.`;
-      }
-
       return res.status(400).json({
         success: false,
         code: 'INSUFFICIENT_BALANCE',
-        message,
+        message:
+          `Insufficient account balance. You need ₦${formatNaira(totalDebit)}.`,
         transfer_amount: transferAmount,
         transaction_fee: transactionFee,
-        spend_save_amount: spendSaveAmount,
+        spend_save_amount: 0,
         total_debit: totalDebit,
         available_balance: senderBalance,
       });
@@ -1023,40 +951,6 @@ const transferToZenimoniesUser = async (req, res) => {
     );
 
     // ========================================================
-    // APPLY SPEND & SAVE
-    // ========================================================
-    //
-    // IMPORTANT:
-    // This happens BEFORE COMMIT and uses the SAME client.
-    //
-    // Therefore:
-    //
-    // Transfer succeeds + Save succeeds = COMMIT
-    //
-    // Transfer succeeds + Save fails = ROLLBACK
-    //
-    // Transfer fails = ROLLBACK
-    //
-    // ========================================================
-
-    let spendSaveResult = {
-      applied: false,
-      amount: 0,
-    };
-
-    if (spendSaveAmount > 0) {
-      spendSaveResult =
-        await applySpendSave({
-          client,
-          userId: senderUserId,
-          accountId: senderAccount.id,
-          relatedTransactionId:
-            senderTransaction.id,
-          transferReference: reference,
-        });
-    }
-
-    // ========================================================
     // RECIPIENT NOTIFICATION
     // ========================================================
 
@@ -1127,9 +1021,9 @@ const transferToZenimoniesUser = async (req, res) => {
       transfer: {
         id: senderTransaction.id,
         reference,
-          initiated_at: initiatedAt,
-          processed_at: senderTransaction.created_at,
-          received_at: recipientTransaction.created_at,
+        initiated_at: initiatedAt,
+        processed_at: senderTransaction.created_at,
+        received_at: recipientTransaction.created_at,
         recipient_name:
           recipientUser.full_name,
         recipient_phone:
@@ -1140,8 +1034,7 @@ const transferToZenimoniesUser = async (req, res) => {
           transferAmount,
         transaction_fee:
           transactionFee,
-        spend_save_amount:
-          spendSaveResult.amount || 0,
+        spend_save_amount: 0,
         total_debit:
           totalDebit,
         currency:
@@ -1170,7 +1063,6 @@ const transferToZenimoniesUser = async (req, res) => {
           ),
       },
     });
-
   } catch (error) {
     console.error(
       'Zenimonies internal transfer error:',
@@ -1194,7 +1086,6 @@ const transferToZenimoniesUser = async (req, res) => {
       message:
         'Unable to complete Zenimonies transfer.',
     });
-
   } finally {
     client.release();
   }
@@ -1272,7 +1163,6 @@ const getRecentRecipients = async (req, res) => {
       success: true,
       recipients: result.rows,
     });
-
   } catch (error) {
     console.error(
       'Get recent internal recipients error:',
