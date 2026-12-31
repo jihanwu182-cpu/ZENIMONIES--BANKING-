@@ -126,14 +126,11 @@ function saveAuthenticatedSession(data: {
 
 function navigateAfterLogin(
   navigate: ReturnType<typeof useNavigate>,
-  user: any
+  _user: any
 ) {
-  const role = String(user?.role || '').trim().toLowerCase();
+  navigate('/dashboard', { replace: true });
+}
 
-  if (role === 'customer_care') {
-    navigate('/customer-care', { replace: true });
-    return;
-  }
 
   if (role === 'admin') {
     navigate('/admin/dashboard', { replace: true });
