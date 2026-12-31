@@ -571,12 +571,11 @@ const CustomerCareRoutes: React.FC = () => {
 // ============================================================
 
 const CustomerRoutes: React.FC = () => {
-  const authedPath = getAuthenticatedHomePath();
+  const authedPath = getAuthenticatedCustomerPath();
 
   return (
     <SessionGuard>
       <Routes>
-
         {/* ================= AUTHENTICATION ================= */}
 
         <Route
@@ -593,38 +592,18 @@ const CustomerRoutes: React.FC = () => {
           }
         />
 
-        <Route
-          path="/forgot-password"
-          element={<ForgotPassword />}
-        />
-
-        <Route
-          path="/reset-password"
-          element={<ResetPassword />}
-        />
-        <Route
-          path="/agent-demo"
-          element={<ZeniAgentDemo />}
-        />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/agent-demo" element={<ZeniAgentDemo />} />
 
         {/* ================= SECURITY ================= */}
 
-        <Route
-          path="/passkey-security"
-          element={<PasskeySecurity />}
-        />
-
-        <Route
-          path="/account-locked"
-          element={<AccountLocked />}
-        />
+        <Route path="/passkey-security" element={<PasskeySecurity />} />
+        <Route path="/account-locked" element={<AccountLocked />} />
 
         {/* ================= PERSONAL DASHBOARD ================= */}
 
-        <Route
-          path="/dashboard"
-          element={<Dashboard />}
-        />
+        <Route path="/dashboard" element={<Dashboard />} />
 
         {/* ================= BUSINESS BANKING ================= */}
 
@@ -632,107 +611,62 @@ const CustomerRoutes: React.FC = () => {
           path="/business/dashboard/:id"
           element={<BusinessDashboard />}
         />
-
         <Route
           path="/business/:id/transactions"
           element={<BusinessTransactions />}
         />
-
         <Route
           path="/business/:id/:section"
           element={<BusinessServicePage />}
         />
-
         <Route
           path="/business/:id"
           element={<Navigate to="/business" replace />}
         />
-
-        <Route
-          path="/business"
-          element={<Business />}
-        />
+        <Route path="/business" element={<Business />} />
 
         {/* ================= NOTIFICATIONS ================= */}
 
-        <Route
-          path="/notifications"
-          element={<Notifications />}
-        />
+        <Route path="/notifications" element={<Notifications />} />
 
         {/* ================= HELP CENTER ================= */}
 
-        <Route
-          path="/help-center"
-          element={<HelpCenter />}
-        />
+        <Route path="/help-center" element={<HelpCenter />} />
 
         {/* ================= CUSTOMER SUPPORT ================= */}
 
-        <Route
-          path="/support"
-          element={<Support />}
-        />
+        <Route path="/support" element={<Support />} />
 
         {/* ================= ACCOUNT ================= */}
 
         <Route path="/profile" element={<Profile />} />
-
         <Route path="/settings" element={<Settings />} />
-
         <Route path="/kyc" element={<KYC />} />
-
-        <Route
-          path="/verify-phone"
-          element={<VerifyPhone />}
-        />
-
-        <Route
-          path="/verify-otp"
-          element={<VerifyOTP />}
-        />
+        <Route path="/verify-phone" element={<VerifyPhone />} />
+        <Route path="/verify-otp" element={<VerifyOTP />} />
 
         {/* ================= MONEY ================= */}
 
         <Route path="/transfer" element={<Transfer />} />
-
         <Route path="/to-bank" element={<ToBank />} />
-
         <Route
           path="/transfer-confirmation"
           element={<TransferConfirmation />}
         />
-
         <Route path="/deposit" element={<Deposit />} />
-
         <Route path="/withdraw" element={<Withdraw />} />
-
-        <Route
-          path="/transactions"
-          element={<Transactions />}
-        />
-
-        <Route
-          path="/transaction-receipt"
-          element={<TransactionReceipt />}
-        />
-
+        <Route path="/transactions" element={<Transactions />} />
+        <Route path="/transaction-receipt" element={<TransactionReceipt />} />
         <Route
           path="/electricity/processing"
           element={<ElectricityProcessing />}
         />
-
         <Route
           path="/electricity/success"
           element={<TransactionReceipt />}
         />
-
         <Route path="/statement" element={<Statement />} />
-
-        <Route
-          path="/beneficiaries"
-          element={<Beneficiaries />}
-        />
+        <Route path="/beneficiaries" element={<Beneficiaries />} />
 
         {/* ================= WALLET ================= */}
 
@@ -740,10 +674,7 @@ const CustomerRoutes: React.FC = () => {
 
         {/* ================= VIRTUAL CARD ================= */}
 
-        <Route
-          path="/virtual-card"
-          element={<VirtualCard />}
-        />
+        <Route path="/virtual-card" element={<VirtualCard />} />
 
         {/* ================= AIRTIME ================= */}
 
@@ -755,46 +686,26 @@ const CustomerRoutes: React.FC = () => {
 
         {/* ================= TV ================= */}
 
-        <Route
-          path="/tv-subscription"
-          element={<TVSubscription />}
-        />
-
+        <Route path="/tv-subscription" element={<TVSubscription />} />
         <Route path="/tv" element={<TVSubscription />} />
 
         {/* ================= BILLS ================= */}
 
         <Route path="/bills" element={<Bills />} />
-
-        <Route
-          path="/bills/internet"
-          element={<InternetBills />}
-        />
-
-        <Route
-          path="/bills/other"
-          element={<OtherBills />}
-        />
+        <Route path="/bills/internet" element={<InternetBills />} />
+        <Route path="/bills/other" element={<OtherBills />} />
 
         {/* ================= GIFT CARDS ================= */}
 
-        <Route
-          path="/gift-cards"
-          element={<GiftCards />}
-        />
+        <Route path="/gift-cards" element={<GiftCards />} />
 
         {/* ================= ELECTRICITY ================= */}
 
-        <Route
-          path="/electricity"
-          element={<Electricity />}
-        />
-
+        <Route path="/electricity" element={<Electricity />} />
         <Route
           path="/electricity/verification"
           element={<ElectricityVerification />}
         />
-
         <Route
           path="/electricity/payment-confirmation"
           element={<ElectricityPaymentConfirmation />}
@@ -802,17 +713,11 @@ const CustomerRoutes: React.FC = () => {
 
         {/* ================= EDUCATION ================= */}
 
-        <Route
-          path="/education"
-          element={<Education />}
-        />
+        <Route path="/education" element={<Education />} />
 
         {/* ================= INSURANCE ================= */}
 
-        <Route
-          path="/insurance"
-          element={<Insurance />}
-        />
+        <Route path="/insurance" element={<Insurance />} />
 
         {/* ================= BETTING ================= */}
 
@@ -830,11 +735,7 @@ const CustomerRoutes: React.FC = () => {
             />
           }
         />
-
-        <Route
-          path="/savings"
-          element={<Savings />}
-        />
+        <Route path="/savings" element={<Savings />} />
 
         {/* ================= MORE ================= */}
 
@@ -858,51 +759,28 @@ const CustomerRoutes: React.FC = () => {
 
         {/* ================= FALLBACK ================= */}
 
-        <Route
-          path="*"
-          element={<Navigate to="/dashboard" replace />}
-        />
-
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </SessionGuard>
   );
 };
 
-// ============================================================
-// MAIN ROUTER SWITCH
-//
-// /admin/*
-//     → AdminRoutes
-//
-// /customer-care/*
-//     → CustomerCareRoutes
-//
-// /, /about, /privacy, /terms
-//     → Public ZENIMONIES website
-//
-// Everything else
-//     → CustomerRoutes
-// ============================================================
-
 const AppRouter: React.FC = () => {
   const location = useLocation();
   const pathname = location.pathname;
 
-  // ==========================================================
-  // ADMIN WORKSPACE
-  // ==========================================================
+  if (pathname === '/logout') {
+    localStorage.clear();
+    sessionStorage.clear();
+    return <Navigate to="/login" replace />;
+  }
 
   const isAdminRoute =
-    pathname === '/admin' ||
-    pathname.startsWith('/admin/');
+    pathname === '/admin' || pathname.startsWith('/admin/');
 
   if (isAdminRoute) {
     return <AdminRoutes />;
   }
-
-  // ==========================================================
-  // CUSTOMER CARE WORKSPACE
-  // ==========================================================
 
   const isCustomerCareRoute =
     pathname === '/customer-care' ||
@@ -912,24 +790,13 @@ const AppRouter: React.FC = () => {
     return <CustomerCareRoutes />;
   }
 
-  // ==========================================================
-  // PUBLIC ZENIMONIES CORPORATE WEBSITE
-  // Outside SessionGuard so visitors and reviewers can access
-  // without logging in.
-  // ==========================================================
-
-  if (pathname === '/logout') {
-  localStorage.clear();
-  sessionStorage.clear();
-  return <Navigate to="/login" replace />;
-}
-
-// ... isAdminRoute and isCustomerCareRoute checks ...
-
-if (pathname === '/') {
-  return <Home />;
-}
-
+  if (pathname === '/') {
+    const authedPath = getAuthenticatedCustomerPath();
+    if (authedPath) {
+      return <Navigate to={authedPath} replace />;
+    }
+    return <Home />;
+  }
 
   if (pathname === '/about') {
     return <About />;
@@ -942,10 +809,6 @@ if (pathname === '/') {
   if (pathname === '/terms') {
     return <TermsOfService />;
   }
-
-  // ==========================================================
-  // NORMAL CUSTOMER BANKING
-  // ==========================================================
 
   return <CustomerRoutes />;
 };
